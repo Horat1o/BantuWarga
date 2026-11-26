@@ -1,0 +1,311 @@
+import { useEffect, useRef, useState } from 'react';
+import { MessageSquare, Phone, X } from 'lucide-react';
+import {
+  SOS_TRIGGER_SOURCE_LABELS,
+  getIncidentRemainingMs,
+  isIncidentActive,
+  type EmergencyIncident,
+  type SosTriggerSource,
+} from '../models/emergencyIncident';
+import { formatMedicalEmergencySummary } from '../models/medicalId';
+import type { UserProfile } from '../models/userProfile';
+import { authService } from '../services/authService';
+import { ExternalActionService } from '../services/externalActionService';
+import { circleService } from '../services/groupRealtimeService';
+import { lockscreenWidgetService } from '../services/lockscreenWidgetService';
+
+interface SosCountdownScreenProps {
+  source: SosTriggerSource;
+  userProfile: UserProfile;
+  initialLatitude: number;
+  initialLongitude: number;
+  onClose: (resolved: boolean) => void;
+  onOpenDirectory: () => void;
+}
+
+const INITIAL_SECONDS = 10;
+
+function formatDurationMs(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor((totalSec % 3600) / 60)
+    .toString()
+    .padStart(2, '0');
+  const seconds = (totalSec % 60).toString().padStart(2, '0');
+  return `${minutes}:${seconds}`;
+}
+
+export function SosCountdownScreen({
+  source,
+  userProfile,
+  initialLatitude,
+  initialLongitude,
+  onClose,
+  onOpenDirectory,
+}: SosCountdownScreenProps) {
+  const existing = circleService.currentIncident;
+  const initialActive = existing && isIncidentActive(existing) ? existing : null;
+
+  const [secondsLeft, setSecondsLeft] = useState(
+    initialActive ? 0 : INITIAL_SECONDS,
+  );
+  const [isRedStrobePhase, setIsRedStrobePhase] = useState(true);
+  const [activeIncident, setActiveIncident] = useState<EmergencyIncident | null>(
+    initialActive,
+  );
+  const [remainingMs, setRemainingMs] = useState(() =>
+    getIncidentRemainingMs(initialActive),
+  );
+
+  const hasEscalatedRef = useRef(Boolean(initialActive));
+
+  useEffect(() => {
+    if (activeIncident) return;
+
+    try {
+      navigator.vibrate?.(180);
+    } catch {
+      // Abaikan jika browser tidak mendukung Vibration API.
+    }
+
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    const strobeId = window.setInterval(() => {
+      if (reduceMotion) {
+        setIsRedStrobePhase(false);
+        return;
+      }
+      setIsRedStrobePhase((prev) => !prev);
+    }, 500);
+
+    const countdownId = window.setInterval(() => {
+      try {
+        navigator.vibrate?.(120);
+      } catch {
+        // Abaikan jika tidak didukung.
+      }
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(countdownId);
+          window.clearInterval(strobeId);
+          if (!hasEscalatedRef.current) {
+            hasEscalatedRef.current = true;
+            void (async () => {
+              const incident = await circleService.activateSos({
+                victimUserId: userProfile.userId,
+                victimName: userProfile.fullName,
+                circleId: userProfile.activeCircleId,
+                latitude: initialLatitude,
+                longitude: initialLongitude,
+                source,
+              });
+              await authService.incrementSosCountToday();
+              lockscreenWidgetService.syncHomescreenWidgetState(true);
+              setSecondsLeft(0);
+              setActiveIncident(incident);
+              setRemainingMs(getIncidentRemainingMs(incident));
+            })();
+          }
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => {
+      window.clearInterval(strobeId);
+      window.clearInterval(countdownId);
+    };
+  }, [
+    activeIncident,
+    initialLatitude,
+    initialLongitude,
+    source,
+    userProfile.activeCircleId,
+    userProfile.fullName,
+    userProfile.userId,
+  ]);
+
+  useEffect(() => {
+    if (!activeIncident) return;
+
+    const unsub = circleService.watchActiveIncident((latest) => {
+      if (!latest || !isIncidentActive(latest)) {
+        onClose(false);
+        return;
+      }
+      setActiveIncident(latest);
+      setRemainingMs(getIncidentRemainingMs(latest));
+    });
+
+    const clockId = window.setInterval(() => {
+      const current = circleService.currentIncident;
+      if (!current || !isIncidentActive(current)) {
+        window.clearInterval(clockId);
+        onClose(false);
+        return;
+      }
+      setActiveIncident(current);
+      setRemainingMs(getIncidentRemainingMs(current));
+    }, 1000);
+
+    return () => {
+      unsub();
+      window.clearInterval(clockId);
+    };
+  }, [activeIncident, onClose]);
+
+  const handleCancelCountdown = () => {
+    lockscreenWidgetService.syncHomescreenWidgetState(false);
+    onClose(false);
+  };
+
+  const handleResolveActiveSos = async () => {
+    await circleService.resolveActiveSos();
+    lockscreenWidgetService.syncHomescreenWidgetState(false);
+    onClose(true);
+  };
+
+  if (!activeIncident) {
+    const redBg = isRedStrobePhase;
+    return (
+      <div
+        className={`fixed inset-0 z-50 flex flex-col justify-between px-6 py-7 transition-colors duration-150 ${
+          redBg ? 'bg-red-600' : 'bg-white'
+        }`}
+      >
+        <div className="max-w-md w-full mx-auto text-center">
+          <p
+            className={`text-[13px] font-extrabold tracking-wider uppercase ${
+              redBg ? 'text-white' : 'text-red-600'
+            }`}
+          >
+            PEMICU: {SOS_TRIGGER_SOURCE_LABELS[source].toUpperCase()}
+          </p>
+          <h2
+            className={`mt-3 text-[26px] font-black leading-tight ${
+              redBg ? 'text-white' : 'text-slate-900'
+            }`}
+          >
+            SOS akan aktif otomatis
+          </h2>
+          <p
+            className={`mt-2 text-[15px] font-medium ${
+              redBg ? 'text-red-100' : 'text-slate-600'
+            }`}
+          >
+            Tekan tombol Batal di bawah jika tertekan tanpa sengaja.
+          </p>
+        </div>
+
+        <div className="flex items-center justify-center">
+          <div
+            className={`w-[216px] h-[216px] rounded-full flex items-center justify-center border-[10px] ${
+              redBg
+                ? 'bg-red-700 border-white text-white'
+                : 'bg-white border-red-600 text-red-600'
+            }`}
+          >
+            <span className="text-[88px] font-black tabular-nums leading-none">
+              {secondsLeft}
+            </span>
+          </div>
+        </div>
+
+        <div className="max-w-md w-full mx-auto">
+          <button
+            type="button"
+            onClick={handleCancelCountdown}
+            className={`w-full h-[76px] rounded-[18px] shadow-md border-[2.5px] flex items-center justify-center gap-2.5 text-[19px] font-black tracking-wide cursor-pointer ${
+              redBg
+                ? 'bg-white text-red-600 border-red-800 hover:bg-red-50'
+                : 'bg-red-600 text-white border-red-900 hover:bg-red-700'
+            }`}
+          >
+            <X className="w-7 h-7" />
+            CANCEL · BATALKAN SOS
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const unlockedMedicalId = circleService.getAuthorizedMedicalId({
+    ownerMedicalId: userProfile.medicalId,
+    allowResponderAccess: userProfile.preferences.shareMedicalIdWithResponders,
+  });
+
+  return (
+    <div className="fixed inset-0 z-50 bg-white flex flex-col">
+      <header className="bg-red-600 text-white px-5 py-4 flex items-center justify-between shadow-xs">
+        <h2 className="text-lg font-bold tracking-tight">SOS DARURAT AKTIF</h2>
+        <button
+          type="button"
+          onClick={() => onClose(false)}
+          className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 cursor-pointer"
+        >
+          Tutup Panel
+        </button>
+      </header>
+
+      <div className="flex-1 overflow-y-auto p-5">
+        <div className="max-w-lg mx-auto space-y-4">
+          <div className="p-4 rounded-xl bg-red-50 border border-red-200">
+            <p className="text-xs font-bold text-red-800 uppercase tracking-wide">
+              PELACAKAN PRESISI & ALERT KOMUNITAS AKTIF
+            </p>
+            <p className="mt-2 text-xl font-extrabold text-slate-900 tabular-nums">
+              Auto-timeout 30 menit tersisa: {formatDurationMs(remainingMs)}
+            </p>
+            <p className="mt-1.5 text-[13px] text-slate-600">
+              Koordinat terkini: {activeIncident.latitude.toFixed(5)},{' '}
+              {activeIncident.longitude.toFixed(5)}
+            </p>
+          </div>
+
+          {unlockedMedicalId && (
+            <div className="p-4 rounded-xl bg-white border border-slate-200">
+              <h3 className="text-[15px] font-bold text-slate-900">
+                Digital Medical ID (Terbuka Selama SOS Aktif)
+              </h3>
+              <pre className="mt-2 text-[13px] leading-relaxed text-slate-700 whitespace-pre-wrap font-sans">
+                {formatMedicalEmergencySummary(unlockedMedicalId)}
+              </pre>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => ExternalActionService.callNumber('110')}
+              className="h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center gap-2 text-sm font-semibold text-slate-900 cursor-pointer"
+            >
+              <Phone className="w-4 h-4 text-red-600" />
+              Panggil 110
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onClose(false);
+                onOpenDirectory();
+              }}
+              className="h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center gap-2 text-sm font-semibold text-slate-900 cursor-pointer"
+            >
+              <MessageSquare className="w-4 h-4 text-slate-700" />
+              Kirim WA / SMS
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleResolveActiveSos}
+            className="w-full h-[54px] rounded-xl bg-green-600 hover:bg-green-700 text-white text-[15px] font-bold cursor-pointer transition"
+          >
+            Resolve / Kondisi Aman (Hentikan SOS)
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

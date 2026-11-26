@@ -1,0 +1,7 @@
+{
+  "name": "BantuWarga",
+  "description": "Aplikasi keselamatan pribadi, pemantauan circle 24/7, dan respons darurat komunitas berbasis lokasi terkini.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}
