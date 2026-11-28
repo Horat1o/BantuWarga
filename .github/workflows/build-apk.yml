@@ -38,6 +38,18 @@ jobs:
           npm run build
           npx cap sync android
 
+      - name: Prepare fixed debug keystore & print SHA-1
+        run: |
+          mkdir -p android/app
+          if [ ! -f android/app/debug.keystore ]; then
+            keytool -genkey -v -keystore android/app/debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          keytool -list -v -keystore android/app/debug.keystore \
+            -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:"
+
       - name: Grant execute permission for gradlew
         run: chmod +x android/gradlew
 
