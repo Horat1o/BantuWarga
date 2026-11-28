@@ -536,7 +536,7 @@ class AuthService {
     }
 
     if (Capacitor.isNativePlatform()) {
-      const nativeResult = await FirebaseAuthentication.signInWithGoogle();
+      const nativeResult = await FirebaseAuthentication.signInWithGoogle({ useCredentialManager: false });
       const idToken = nativeResult.credential?.idToken;
       if (!idToken) {
         throw new Error('Gagal mendapatkan ID token Google dari perangkat Android.');
