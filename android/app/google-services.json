@@ -43,6 +43,22 @@
       },
       "oauth_client": [
         {
+          "client_id": "1039253302523-in74fumusm11sp2059ctgerfdl81gt1c.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "id.bantuwarga.app",
+            "certificate_hash": "7adc001446d10833738b3f596233b800bb2cace7"
+          }
+        },
+        {
+          "client_id": "1039253302523-sk6jkrstikhqdvv8uk6ujnp44tdb27ci.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "id.bantuwarga.app",
+            "certificate_hash": "c121dfe8f53ae27ba6aec44de6c7473ad87fc736"
+          }
+        },
+        {
           "client_id": "1039253302523-3krje6846t8kv65n2upq8qs7e27jfq9o.apps.googleusercontent.com",
           "client_type": 3
         }
