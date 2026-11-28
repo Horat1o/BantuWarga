@@ -1,0 +1,68 @@
+{
+  "project_info": {
+    "project_number": "1039253302523",
+    "project_id": "bantu-warga-73529",
+    "storage_bucket": "bantu-warga-73529.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1039253302523:android:47dd6776d354815c2e145e",
+        "android_client_info": {
+          "package_name": "com.example.bantu_warga"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1039253302523-3krje6846t8kv65n2upq8qs7e27jfq9o.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBRiVWRBFr_4cNqRiM311TkPMjXGU3Dyc0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1039253302523-3krje6846t8kv65n2upq8qs7e27jfq9o.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1039253302523:android:3a8d1e69b12c815d2e145e",
+        "android_client_info": {
+          "package_name": "id.bantuwarga.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1039253302523-3krje6846t8kv65n2upq8qs7e27jfq9o.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBRiVWRBFr_4cNqRiM311TkPMjXGU3Dyc0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1039253302523-3krje6846t8kv65n2upq8qs7e27jfq9o.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

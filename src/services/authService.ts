@@ -1,4 +1,4 @@
-import {
+﻿import {
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
@@ -940,3 +940,4 @@ class AuthService {
 }
 
 export const authService = new AuthService();
+
