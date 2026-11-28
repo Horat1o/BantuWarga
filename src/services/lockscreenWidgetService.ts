@@ -1,4 +1,5 @@
 import { SosTriggerSource } from '../models/emergencyIncident';
+import { extractAndCleanSosDeepLink } from '../utils/sosBeaconHelpers';
 
 const WIDGET_STATE_KEY = 'bantuwarga_widget_sos_state_v1';
 
@@ -10,13 +11,18 @@ export class LockscreenWidgetService {
     this.dispose();
 
     const checkDeepLink = () => {
-      const hash = window.location.hash.toLowerCase();
-      const params = new URLSearchParams(window.location.search);
-      if (hash === '#sos' || params.get('sos') === '1') {
+      const result = extractAndCleanSosDeepLink({
+        pathname: window.location.pathname,
+        search: window.location.search,
+        hash: window.location.hash,
+      });
+
+      if (result.needsUrlCleanup) {
+        window.history.replaceState(null, '', result.cleanedUrl);
+      }
+
+      if (result.triggered) {
         onSosTriggerRequested(SosTriggerSource.homescreenWidget);
-        if (hash === '#sos') {
-          window.history.replaceState(null, '', window.location.pathname + window.location.search);
-        }
       }
     };
 

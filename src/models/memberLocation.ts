@@ -1,4 +1,9 @@
-export const CRITICAL_BATTERY_THRESHOLD = 15;
+import {
+  CRITICAL_BATTERY_THRESHOLD,
+  isBatteryLevelLow,
+} from '../utils/batteryHelpers';
+
+export { CRITICAL_BATTERY_THRESHOLD };
 
 export interface MemberLocation {
   userId: string;
@@ -13,7 +18,7 @@ export interface MemberLocation {
   longitude: number;
   accuracy: number;
   speedMps: number;
-  batteryLevel: number;
+  batteryLevel: number | null;
   isCharging: boolean;
   isSharingEnabled: boolean;
   isEmergency: boolean;
@@ -21,5 +26,5 @@ export interface MemberLocation {
 }
 
 export function isMemberLowBattery(member: MemberLocation): boolean {
-  return member.batteryLevel < CRITICAL_BATTERY_THRESHOLD && !member.isCharging;
+  return isBatteryLevelLow(member.batteryLevel, member.isCharging);
 }

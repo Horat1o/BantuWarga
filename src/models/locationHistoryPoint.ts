@@ -4,7 +4,7 @@ export interface LocationHistoryPoint {
   latitude: number;
   longitude: number;
   accuracy: number;
-  batteryLevel: number;
+  batteryLevel: number | null;
   areaLabel: string;
   wasEmergency: boolean;
   recordedAt: string; // ISO string

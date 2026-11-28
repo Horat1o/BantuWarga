@@ -14,7 +14,6 @@ export const SOS_TRIGGER_SOURCE_LABELS: Record<SosTriggerSource, string> = {
 
 export enum CommunityAlertResponse {
   pending = 'pending',
-  ignored = 'ignored',
   directedViaMaps = 'directedViaMaps',
 }
 
@@ -66,3 +65,27 @@ export interface CommunityAlert {
 export function shouldRepeatCommunityAlert(alert: CommunityAlert): boolean {
   return alert.response === CommunityAlertResponse.pending;
 }
+
+export interface ActiveSosMedicalCard {
+  fullName: string;
+  bloodType: string;
+  allergies: string;
+  medicalConditions: string;
+  medications: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  notes: string;
+}
+
+export interface ActiveSosBeacon {
+  sosId: string;
+  victimUserId: string;
+  status: 'active' | 'resolved';
+  latitude: number;
+  longitude: number;
+  source: SosTriggerSource;
+  startedAtMs: number;
+  expiresAtMs: number;
+  medicalCard: ActiveSosMedicalCard | null;
+}
+

@@ -1,0 +1,193 @@
+{
+  "entities": {
+    "UserProfileDoc": {
+      "title": "UserProfileDoc",
+      "description": "Private user profile, preferences, Digital Medical ID, and up to 7 emergency WhatsApp contacts isolated per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phoneNumber": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "avatarPath": { "type": "string", "maxLength": 512 },
+        "activeCircleId": { "type": "string", "minLength": 0, "maxLength": 128, "pattern": "^([a-zA-Z0-9_\\-]+)?$" },
+        "activeCircleName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "circles": { "type": "array", "description": "Up to 20 circle summary entries" },
+        "medicalId": { "type": "object" },
+        "preferences": { "type": "object" },
+        "whatsappContacts": { "type": "array", "description": "Up to 7 emergency WhatsApp contacts" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "email", "activeCircleId", "activeCircleName", "circles", "medicalId", "preferences", "whatsappContacts", "createdAt", "updatedAt"]
+    },
+    "CircleDoc": {
+      "title": "CircleDoc",
+      "description": "Trusted safety circle containing bounded member UIDs (max 25).",
+      "type": "object",
+      "properties": {
+        "circleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "inviteCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberIds": { "type": "array", "description": "Bounded list of up to 25 member UIDs" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["circleId", "name", "inviteCode", "ownerId", "memberIds", "createdAt", "updatedAt"]
+    },
+    "CircleInviteDoc": {
+      "title": "CircleInviteDoc",
+      "description": "Lookup document keyed by invite code to join a circle without exposing list queries.",
+      "type": "object",
+      "properties": {
+        "inviteCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "circleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "circleName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inviteCode", "circleId", "circleName", "ownerId", "createdAt"]
+    },
+    "CircleMemberLocationDoc": {
+      "title": "CircleMemberLocationDoc",
+      "description": "Real-time location, battery, and emergency state for a verified member of a circle (PII isolated).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "circleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "circleMemberIds": { "type": "array", "description": "Bounded copy of circle member UIDs (max 25)" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "roleLabel": { "type": "string", "maxLength": 60 },
+        "areaLabel": { "type": "string", "maxLength": 140 },
+        "avatarPath": { "type": "string", "maxLength": 512 },
+        "avatarColorHex": { "type": "string", "maxLength": 16 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "accuracy": { "type": "number" },
+        "speedMps": { "type": "number" },
+        "batteryLevel": { "type": "number" },
+        "isCharging": { "type": "boolean" },
+        "isSharingEnabled": { "type": "boolean" },
+        "isEmergency": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "circleId", "circleMemberIds", "displayName", "roleLabel", "areaLabel", "avatarColorHex", "latitude", "longitude", "accuracy", "speedMps", "isCharging", "isSharingEnabled", "isEmergency", "updatedAt"]
+    },
+    "LocationHistoryPointDoc": {
+      "title": "LocationHistoryPointDoc",
+      "description": "Historical breadcrumb point for a circle member.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "circleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "circleMemberIds": { "type": "array" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "accuracy": { "type": "number" },
+        "batteryLevel": { "type": "number" },
+        "areaLabel": { "type": "string", "maxLength": 140 },
+        "wasEmergency": { "type": "boolean" },
+        "recordedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "circleId", "circleMemberIds", "latitude", "longitude", "accuracy", "areaLabel", "wasEmergency", "recordedAtMs", "createdAt"]
+    },
+    "EmergencyIncidentDoc": {
+      "title": "EmergencyIncidentDoc",
+      "description": "Real-time SOS incident triggered by a member inside a circle.",
+      "type": "object",
+      "properties": {
+        "incidentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "circleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "circleMemberIds": { "type": "array" },
+        "victimUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "victimName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "source": { "type": "string", "enum": ["inAppButton", "lockscreenAction", "fallDetector", "homescreenWidget"] },
+        "status": { "type": "string", "enum": ["active", "resolved"] },
+        "startedAtMs": { "type": "number" },
+        "expiresAtMs": { "type": "number" },
+        "medicalSummary": { "type": "string", "maxLength": 1200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["incidentId", "circleId", "circleMemberIds", "victimUserId", "victimName", "latitude", "longitude", "source", "status", "startedAtMs", "expiresAtMs", "createdAt", "updatedAt"]
+    },
+    "CommunityAlertDoc": {
+      "title": "CommunityAlertDoc",
+      "description": "Opt-in nearby 300m public safety alert containing no email/phone PII.",
+      "type": "object",
+      "properties": {
+        "alertId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "incidentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "victimUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "victimFirstName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "areaHint": { "type": "string", "maxLength": 140 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "resolved"] },
+        "triggeredAtMs": { "type": "number" },
+        "expiresAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["alertId", "incidentId", "victimUserId", "victimFirstName", "areaHint", "latitude", "longitude", "status", "triggeredAtMs", "expiresAtMs", "createdAt", "updatedAt"]
+    },
+    "ActiveSosDoc": {
+      "title": "ActiveSosDoc",
+      "description": "Public active SOS community beacon and victim Medical ID snapshot, cleared automatically when victim marks safe.",
+      "type": "object",
+      "properties": {
+        "sosId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "victimUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["active", "resolved"] },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "source": { "type": "string", "enum": ["inAppButton", "lockscreenAction", "fallDetector", "homescreenWidget"] },
+        "startedAtMs": { "type": "number" },
+        "expiresAtMs": { "type": "number" },
+        "medicalCard": { "type": ["object", "null"], "description": "Snapshot of victim Medical ID shown only while status == active" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sosId", "victimUserId", "status", "latitude", "longitude", "source", "startedAtMs", "expiresAtMs", "medicalCard", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfileDoc" },
+      "description": "Private user profile, preferences, Medical ID, and up to 7 emergency WhatsApp contacts."
+    },
+    "/circles/{circleId}": {
+      "schema": { "$ref": "#/entities/CircleDoc" },
+      "description": "Circle metadata and bounded member list (max 25)."
+    },
+    "/circleInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/CircleInviteDoc" },
+      "description": "Invite code lookup records for joining a circle."
+    },
+    "/circles/{circleId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/CircleMemberLocationDoc" },
+      "description": "Live member GPS, battery, and SOS status within a circle."
+    },
+    "/circles/{circleId}/members/{memberId}/history/{pointId}": {
+      "schema": { "$ref": "#/entities/LocationHistoryPointDoc" },
+      "description": "Historical GPS breadcrumbs for a circle member."
+    },
+    "/circles/{circleId}/incidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/EmergencyIncidentDoc" },
+      "description": "Active and resolved SOS incidents inside a circle."
+    },
+    "/communityAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/CommunityAlertDoc" },
+      "description": "Opt-in nearby community alerts without phone/email PII."
+    },
+    "/active_sos/{sosId}": {
+      "schema": { "$ref": "#/entities/ActiveSosDoc" },
+      "description": "Active SOS beacons with pulsing map coordinates and Medical ID snapshot cleared on resolution."
+    }
+  }
+}

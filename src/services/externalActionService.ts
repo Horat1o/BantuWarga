@@ -8,6 +8,8 @@ import {
   formatMedicalEmergencySummary,
   type MedicalId,
 } from '../models/medicalId';
+import { loadSavedEmergencyTemplate } from './authService';
+import { buildWhatsappSosLink } from '../utils/whatsappContacts';
 
 function openExternalLink(url: string): void {
   const anchor = document.createElement('a');
@@ -54,9 +56,11 @@ export class ExternalActionService {
       params.latitude,
       params.longitude,
     );
+    const savedNote = loadSavedEmergencyTemplate();
     const note =
-      params.customNote ??
-      'Membutuhkan bantuan darurat segera di lokasi terkini saya.';
+      params.customNote && params.customNote.trim() !== ''
+        ? params.customNote.trim()
+        : savedNote;
 
     const lines: string[] = [
       '[DARURAT BANTUWARGA]',
@@ -91,9 +95,7 @@ export class ExternalActionService {
   }
 
   static sendWhatsAppMessage(phoneNumber: string, message: string): string {
-    const digits = phoneNumber.replace(/[^0-9]/g, '');
-    const normalized = digits.startsWith('0') ? `62${digits.substring(1)}` : digits;
-    const url = `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
+    const url = buildWhatsappSosLink(phoneNumber, message);
     openExternalLink(url);
     return url;
   }

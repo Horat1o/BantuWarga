@@ -1,29 +1,44 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertOctagon,
   AlertTriangle,
   BatteryWarning,
+  Bell,
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Copy,
+  Cross,
   Crosshair,
-  FlaskConical,
   History,
+  ListFilter,
+  LogOut,
   Navigation,
-  Phone,
   Plus,
+  RefreshCw,
   Settings,
+  Share2,
   UserPlus,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
+import { ActiveSosMedicalModal } from '../components/ActiveSosMedicalModal';
 import { CircleLeafletMap } from '../components/CircleLeafletMap';
+import { CircleSetupView } from '../components/CircleSetupView';
+import { EmergencyFacilitiesPanel } from '../components/EmergencyFacilitiesPanel';
 import { MemberAvatar } from '../components/MemberAvatar';
+import { SosViewerQuickCalls } from '../components/SosViewerQuickCalls';
+import { EMERGENCY_FACILITIES } from '../data/emergencyFacilities';
+import { useTheme } from '../hooks/useTheme';
 import {
   COMMUNITY_SAFETY_CAUTION_NOTE,
   CommunityAlertResponse,
   SosTriggerSource,
   isIncidentActive,
+  type ActiveSosBeacon,
   type CommunityAlert,
   type EmergencyIncident,
 } from '../models/emergencyIncident';
@@ -31,10 +46,28 @@ import type { LocationHistoryPoint } from '../models/locationHistoryPoint';
 import { isMemberLowBattery, type MemberLocation } from '../models/memberLocation';
 import { canTriggerSosToday, type UserProfile } from '../models/userProfile';
 import { authService } from '../services/authService';
+import { batteryStatusService } from '../services/batteryStatusService';
 import { ExternalActionService } from '../services/externalActionService';
 import { fallDetectionService } from '../services/fallDetectionService';
 import { circleService } from '../services/groupRealtimeService';
 import { locationTrackerService } from '../services/locationTrackerService';
+import {
+  formatBatteryBadgeText,
+  getLowBatteryMembers,
+} from '../utils/batteryHelpers';
+import { formatMemberDisplayName } from '../utils/circleHelpers';
+import {
+  buildFacilityDirectionsUrl,
+  computeFacilityDistances,
+} from '../utils/facilityHelpers';
+import type { ClassifiedGeolocationError } from '../utils/firebaseHelpers';
+import {
+  computeBeaconsWithDistance,
+  findNearbyActiveSosBeacons,
+  loadAlertSoundMuted,
+  saveAlertSoundMuted,
+  triggerEmergencyAlertFeedback,
+} from '../utils/sosBeaconHelpers';
 import { EmergencyDirectoryScreen } from './EmergencyDirectoryScreen';
 import { ProfileMedicalIdScreen } from './ProfileMedicalIdScreen';
 import { SosCountdownScreen } from './SosCountdownScreen';
@@ -68,6 +101,7 @@ export function GroupMapScreen({
   initialDeepLinkSource,
   onConsumeDeepLink,
 }: GroupMapScreenProps) {
+  const { isDark } = useTheme();
   const [selectedTabIndex, setSelectedTabIndex] = useState<0 | 1 | 2>(0);
   const [members, setMembers] = useState<MemberLocation[]>(
     () => circleService.currentMembers,
@@ -77,6 +111,24 @@ export function GroupMapScreen({
   );
   const [communityAlert, setCommunityAlert] = useState<CommunityAlert | null>(
     () => circleService.currentCommunityAlert,
+  );
+  const [activeSosBeacons, setActiveSosBeacons] = useState<ActiveSosBeacon[]>(
+    () => circleService.currentActiveSosBeacons,
+  );
+  const [selectedActiveSosId, setSelectedActiveSosId] = useState<string | null>(
+    null,
+  );
+  const alertedSosIdsRef = useRef<Set<string>>(new Set());
+
+  const [isAlertSoundMuted, setIsAlertSoundMuted] = useState<boolean>(() =>
+    loadAlertSoundMuted(),
+  );
+  const [notifPermission, setNotifPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() =>
+    typeof Notification !== 'undefined'
+      ? Notification.permission
+      : 'unsupported',
   );
 
   const [currentLat, setCurrentLat] = useState(-6.2);
@@ -90,8 +142,12 @@ export function GroupMapScreen({
   const hasCenteredOnUserRef = useRef(false);
   const permissionGrantedRef = useRef(false);
 
-  const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [gpsError, setGpsError] = useState<ClassifiedGeolocationError | null>(
+    null,
+  );
+  const [hasRealGpsFix, setHasRealGpsFix] = useState(false);
   const [quotaBanner, setQuotaBanner] = useState<string | null>(null);
+  const [mediumImpactBanner, setMediumImpactBanner] = useState(false);
 
   const [countdownSource, setCountdownSource] =
     useState<SosTriggerSource | null>(null);
@@ -104,38 +160,61 @@ export function GroupMapScreen({
     [],
   );
 
-  const [isSimMenuOpen, setIsSimMenuOpen] = useState(false);
   const [isSheetExpanded, setIsSheetExpanded] = useState(false);
   const [showAddPersonSheet, setShowAddPersonSheet] = useState(false);
   const [showCircleSwitcherSheet, setShowCircleSwitcherSheet] = useState(false);
   const [detailMember, setDetailMember] = useState<MemberLocation | null>(null);
+  const [showFacilitiesLayer, setShowFacilitiesLayer] = useState(true);
+  const [showFacilitiesDrawer, setShowFacilitiesDrawer] = useState(false);
+  const [copiedInviteNotice, setCopiedInviteNotice] = useState(false);
 
-  // Add person form
-  const [addName, setAddName] = useState('');
-  const [addRelation, setAddRelation] = useState('Keluarga / Teman');
-  const [addPhone, setAddPhone] = useState('+62812');
-
-  // Circle switcher form
   const [newCircleName, setNewCircleName] = useState('');
   const [joinInviteCode, setJoinInviteCode] = useState('');
+  const [circleActionError, setCircleActionError] = useState<string | null>(
+    null,
+  );
+  const [confirmLeaveCircleId, setConfirmLeaveCircleId] = useState<string | null>(
+    null,
+  );
+  const [isCircleBusy, setIsCircleBusy] = useState(false);
+  const [waSettingsScrollNonce, setWaSettingsScrollNonce] = useState(0);
+
+  const openWhatsappSettings = useCallback(() => {
+    setSelectedTabIndex(2);
+    setWaSettingsScrollNonce((n) => n + 1);
+  }, []);
+
+  const currentLatRef = useRef(currentLat);
+  currentLatRef.current = currentLat;
+  const currentLngRef = useRef(currentLng);
+  currentLngRef.current = currentLng;
+  const userProfileRef = useRef(userProfile);
+  userProfileRef.current = userProfile;
+  const countdownSourceRef = useRef(countdownSource);
+  countdownSourceRef.current = countdownSource;
 
   const moveMap = useCallback((lat: number, lng: number, zoom = 15.5) => {
     setFlyToTarget({ lat, lng, zoom, nonce: Date.now() + Math.random() });
   }, []);
 
-  const triggerSosCountdown = useCallback(
-    (source: SosTriggerSource) => {
-      if (countdownSource !== null) return;
-      const latestUser = authService.currentUser ?? userProfile;
-      if (!canTriggerSosToday(latestUser.preferences)) {
-        setQuotaBanner('Batas kuota SOS harian telah tercapai.');
-        window.setTimeout(() => setQuotaBanner(null), 3500);
-        return;
-      }
-      setCountdownSource(source);
-    },
-    [countdownSource, userProfile],
-  );
+  const handleSelectMember = useCallback((member: MemberLocation) => {
+    setDetailMember(member);
+  }, []);
+
+  const triggerSosCountdown = useCallback((source: SosTriggerSource) => {
+    if (countdownSourceRef.current !== null) return;
+    const latestUser = authService.currentUser ?? userProfileRef.current;
+    if (!canTriggerSosToday(latestUser.preferences)) {
+      setQuotaBanner('Batas kuota SOS harian telah tercapai.');
+      window.setTimeout(() => setQuotaBanner(null), 3500);
+      return;
+    }
+    setCountdownSource(source);
+  }, []);
+
+  useEffect(() => {
+    circleService.syncCurrentUser(userProfile);
+  }, [userProfile]);
 
   useEffect(() => {
     if (initialDeepLinkSource) {
@@ -155,25 +234,31 @@ export function GroupMapScreen({
     const unsubAlert = circleService.watchCommunityAlert((alert) =>
       setCommunityAlert(alert),
     );
+    const unsubActiveSos = circleService.watchActiveSosBeacons((beacons) =>
+      setActiveSosBeacons(beacons),
+    );
 
     return () => {
       unsubMembers();
       unsubIncident();
       unsubAlert();
+      unsubActiveSos();
     };
   }, [userProfile.activeCircleId]);
 
   const bindLocationStream = useCallback(async () => {
     if (!permissionGrantedRef.current) return;
-    const latestUser = authService.currentUser ?? userProfile;
     const emergencyNow = isIncidentActive(circleService.currentIncident);
 
     await locationTrackerService.startTracking({
       isEmergency: emergencyNow,
       onTelemetryChanged: (snapshot) => {
+        const latestUser = authService.currentUser ?? userProfileRef.current;
         const pos = snapshot.position;
         setCurrentLat(pos.latitude);
         setCurrentLng(pos.longitude);
+        setGpsError(null);
+        setHasRealGpsFix(true);
 
         circleService.anchorCircleToCurrentLocation({
           latitude: pos.latitude,
@@ -189,11 +274,11 @@ export function GroupMapScreen({
 
         void circleService.publishLocation({
           userId: latestUser.userId,
-          name: `${latestUser.fullName} (Saya)`,
+          name: latestUser.fullName,
           groupId: latestUser.activeCircleId,
           phoneNumber: latestUser.phoneNumber,
           roleLabel: 'Saya · Lokasi Aktif',
-          areaLabel: 'Lokasi Anda Saat Ini',
+          areaLabel: 'Lokasi GPS Terkini',
           avatarPath: latestUser.avatarPath,
           avatarColorHex: '#0F172A',
           latitude: pos.latitude,
@@ -207,22 +292,29 @@ export function GroupMapScreen({
           updatedAt: new Date().toISOString(),
         });
       },
-      onError: (errMsg) => {
-        setStatusNote(`GPS tidak tersedia sementara (${errMsg})`);
+      onError: (err) => {
+        setGpsError(err);
       },
     });
-  }, [moveMap, userProfile]);
+  }, [moveMap]);
 
   const centerOnUserLocation = useCallback(async () => {
-    const pos = await locationTrackerService.getCurrentPositionSafe();
-    if (!pos) {
-      moveMap(currentLat, currentLng, 15.5);
+    const res = await locationTrackerService.getCurrentPositionWithResult();
+    if (!res.ok) {
+      setGpsError(res.error);
+      if (hasRealGpsFix) {
+        moveMap(currentLatRef.current, currentLngRef.current, 15.5);
+      }
       return;
     }
-    const latestUser = authService.currentUser ?? userProfile;
+
+    const pos = res.position;
+    const latestUser = authService.currentUser ?? userProfileRef.current;
+    permissionGrantedRef.current = true;
     setCurrentLat(pos.latitude);
     setCurrentLng(pos.longitude);
-    setStatusNote(null);
+    setGpsError(null);
+    setHasRealGpsFix(true);
     hasCenteredOnUserRef.current = true;
 
     circleService.anchorCircleToCurrentLocation({
@@ -231,49 +323,125 @@ export function GroupMapScreen({
       selfName: latestUser.fullName,
       selfAvatarPath: latestUser.avatarPath,
     });
+    const bat = await locationTrackerService.readBatteryStatus();
+    void circleService.publishLocation({
+      userId: latestUser.userId,
+      name: latestUser.fullName,
+      groupId: latestUser.activeCircleId,
+      phoneNumber: latestUser.phoneNumber,
+      roleLabel: 'Saya · Lokasi Aktif',
+      areaLabel: 'Lokasi GPS Terkini',
+      avatarPath: latestUser.avatarPath,
+      avatarColorHex: '#0F172A',
+      latitude: pos.latitude,
+      longitude: pos.longitude,
+      accuracy: pos.accuracy,
+      speedMps: pos.speed,
+      batteryLevel: bat.level,
+      isCharging: bat.isCharging,
+      isSharingEnabled: latestUser.preferences.shareLocation24x7,
+      isEmergency: isIncidentActive(circleService.currentIncident),
+      updatedAt: new Date().toISOString(),
+    });
     moveMap(pos.latitude, pos.longitude, 15.5);
-  }, [currentLat, currentLng, moveMap, userProfile]);
+  }, [hasRealGpsFix, moveMap]);
+
+  const requestAndStartGps = useCallback(async () => {
+    const perm = await locationTrackerService.getPermissionState();
+    if (perm === 'unsupported') {
+      permissionGrantedRef.current = false;
+      setGpsError({
+        kind: 'unsupported',
+        title: 'GPS tidak tersedia di browser ini',
+        message: 'Gunakan browser modern dengan dukungan Geolocation API.',
+      });
+      return;
+    }
+
+    const res = await locationTrackerService.getCurrentPositionWithResult();
+    if (!res.ok) {
+      permissionGrantedRef.current = res.error.kind !== 'denied';
+      setGpsError(res.error);
+      if (res.error.kind === 'denied') return;
+    } else {
+      permissionGrantedRef.current = true;
+      setGpsError(null);
+      setHasRealGpsFix(true);
+      const pos = res.position;
+      const latestUser = authService.currentUser ?? userProfileRef.current;
+      setCurrentLat(pos.latitude);
+      setCurrentLng(pos.longitude);
+      hasCenteredOnUserRef.current = true;
+      circleService.anchorCircleToCurrentLocation({
+        latitude: pos.latitude,
+        longitude: pos.longitude,
+        selfName: latestUser.fullName,
+        selfAvatarPath: latestUser.avatarPath,
+      });
+      const bat = await locationTrackerService.readBatteryStatus();
+      void circleService.publishLocation({
+        userId: latestUser.userId,
+        name: latestUser.fullName,
+        groupId: latestUser.activeCircleId,
+        phoneNumber: latestUser.phoneNumber,
+        roleLabel: 'Saya · Lokasi Aktif',
+        areaLabel: 'Lokasi GPS Terkini',
+        avatarPath: latestUser.avatarPath,
+        avatarColorHex: '#0F172A',
+        latitude: pos.latitude,
+        longitude: pos.longitude,
+        accuracy: pos.accuracy,
+        speedMps: pos.speed,
+        batteryLevel: bat.level,
+        isCharging: bat.isCharging,
+        isSharingEnabled: latestUser.preferences.shareLocation24x7,
+        isEmergency: isIncidentActive(circleService.currentIncident),
+        updatedAt: new Date().toISOString(),
+      });
+      moveMap(pos.latitude, pos.longitude, 15.5);
+    }
+
+    await bindLocationStream();
+  }, [bindLocationStream, moveMap]);
 
   useEffect(() => {
     fallDetectionService.configure({
       enabled: userProfile.preferences.fallDetectionEnabled,
       sensitivityG: userProfile.preferences.fallSensitivityG,
     });
-    fallDetectionService.startListening(() => {
-      triggerSosCountdown(SosTriggerSource.fallDetector);
-    });
-
-    let cancelled = false;
-    void (async () => {
-      const granted = await locationTrackerService.ensurePermission();
-      if (cancelled) return;
-
-      if (!granted) {
-        permissionGrantedRef.current = false;
-        setStatusNote(
-          'Izin lokasi belum aktif — aktifkan GPS agar peta langsung mengikuti posisi Anda.',
-        );
-        return;
-      }
-
-      permissionGrantedRef.current = true;
-      setStatusNote(null);
-      await centerOnUserLocation();
-      await bindLocationStream();
-    })();
-
-    return () => {
-      cancelled = true;
-      locationTrackerService.stopTracking();
-      fallDetectionService.dispose();
-    };
   }, [
-    bindLocationStream,
-    centerOnUserLocation,
-    triggerSosCountdown,
     userProfile.preferences.fallDetectionEnabled,
     userProfile.preferences.fallSensitivityG,
   ]);
+
+  useEffect(() => {
+    const unsubBattery = batteryStatusService.subscribe((battery) => {
+      circleService.updateSelfBattery({
+        level: battery.level,
+        isCharging: battery.isCharging,
+      });
+    });
+
+    fallDetectionService.startListening(
+      () => {
+        setMediumImpactBanner(false);
+        triggerSosCountdown(SosTriggerSource.fallDetector);
+      },
+      (level) => {
+        if (level === 'sedang') {
+          setMediumImpactBanner(true);
+        }
+      },
+    );
+
+    void requestAndStartGps();
+
+    return () => {
+      unsubBattery();
+      locationTrackerService.stopTracking();
+      fallDetectionService.dispose();
+    };
+  }, [requestAndStartGps, triggerSosCountdown]);
 
   const openInlineMemberHistory = async (member: MemberLocation) => {
     const pts = await circleService.getLocationHistory({
@@ -295,32 +463,215 @@ export function GroupMapScreen({
     setHistoryPoints(pts);
   };
 
-  const lowBatteryMembers = members.filter(
-    (m) => m.userId !== userProfile.userId && isMemberLowBattery(m),
+  const lowBatteryMembers = useMemo(
+    () => getLowBatteryMembers(members, userProfile.userId),
+    [members, userProfile.userId],
   );
+
+  const facilitiesWithDistance = useMemo(
+    () =>
+      computeFacilityDistances(EMERGENCY_FACILITIES, currentLat, currentLng),
+    [currentLat, currentLng],
+  );
+
+  const beaconsWithDistance = useMemo(
+    () => computeBeaconsWithDistance(activeSosBeacons, currentLat, currentLng),
+    [activeSosBeacons, currentLat, currentLng],
+  );
+
+  const nearbySosBeacons = useMemo(
+    () =>
+      findNearbyActiveSosBeacons({
+        beacons: activeSosBeacons,
+        originLat: currentLat,
+        originLng: currentLng,
+        selfUserId: userProfile.userId,
+      }),
+    [activeSosBeacons, currentLat, currentLng, userProfile.userId],
+  );
+
+  const isAlertSoundMutedRef = useRef(isAlertSoundMuted);
+  isAlertSoundMutedRef.current = isAlertSoundMuted;
+
+  useEffect(() => {
+    let newestUnalerted: (typeof nearbySosBeacons)[number] | null = null;
+    for (const beacon of nearbySosBeacons) {
+      if (!alertedSosIdsRef.current.has(beacon.sosId)) {
+        alertedSosIdsRef.current.add(beacon.sosId);
+        if (!newestUnalerted) {
+          newestUnalerted = beacon;
+        }
+      }
+    }
+    if (
+      newestUnalerted &&
+      userProfile.preferences.optInCommunity300mAlert
+    ) {
+      triggerEmergencyAlertFeedback({
+        muted: isAlertSoundMutedRef.current,
+        victimName: newestUnalerted.medicalCard?.fullName,
+        distanceMeters: newestUnalerted.distanceMeters,
+      });
+    }
+  }, [nearbySosBeacons, userProfile.preferences.optInCommunity300mAlert]);
+
+  const handleToggleAlertMute = useCallback(() => {
+    setIsAlertSoundMuted((prev) => {
+      const next = !prev;
+      saveAlertSoundMuted(next);
+      return next;
+    });
+  }, []);
+
+  const handleRequestNotifPermission = useCallback(async () => {
+    if (typeof Notification === 'undefined') {
+      setNotifPermission('unsupported');
+      return;
+    }
+    try {
+      const res = await Notification.requestPermission();
+      setNotifPermission(res);
+    } catch {
+      setNotifPermission(Notification.permission);
+    }
+  }, []);
+
+  const selectedActiveSos = useMemo(
+    () =>
+      selectedActiveSosId
+        ? beaconsWithDistance.find((b) => b.sosId === selectedActiveSosId) ?? null
+        : null,
+    [beaconsWithDistance, selectedActiveSosId],
+  );
+
+  const nearestNearbySos = nearbySosBeacons[0] ?? null;
+
+  const hasActiveCircle =
+    userProfile.circles.length > 0 && Boolean(userProfile.activeCircleId);
 
   const activeCircle =
     userProfile.circles.find(
       (c) => c.circleId === userProfile.activeCircleId,
-    ) ?? userProfile.circles[0];
+    ) ?? userProfile.circles[0] ?? null;
 
   const showCommunityAlert =
     communityAlert !== null &&
-    userProfile.preferences.optInCommunity300mAlert;
+    userProfile.preferences.optInCommunity300mAlert &&
+    nearestNearbySos === null;
 
   return (
-    <div className="h-screen w-full flex flex-col bg-slate-50 overflow-hidden">
+    <div className="h-screen w-full flex flex-col bg-slate-50 dark:bg-slate-950 overflow-hidden transition-colors">
       <main className="flex-1 min-h-0 relative">
-        {selectedTabIndex === 0 && (
+        {selectedTabIndex === 0 && !hasActiveCircle && (
+          <div className="w-full h-full flex flex-col">
+            {nearestNearbySos && (
+              <div className="px-3 pt-3 max-w-2xl w-full mx-auto shrink-0">
+                <div
+                  role="alert"
+                  aria-live="assertive"
+                  className="p-3.5 rounded-2xl bg-red-600 text-white shadow-xl border border-red-400/70 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <AlertTriangle className="w-5 h-5 text-white shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-black tracking-tight leading-snug tabular-nums">
+                          Warga Butuh Bantuan di Sekitar Anda •{' '}
+                          {Math.max(
+                            1,
+                            Math.round(nearestNearbySos.distanceMeters),
+                          )}{' '}
+                          m
+                        </p>
+                        <p className="text-xs text-red-100 truncate mt-0.5">
+                          {nearestNearbySos.medicalCard?.fullName ||
+                            'Warga BantuWarga'}
+                          {nearestNearbySos.medicalCard?.bloodType
+                            ? ` · Gol. Darah ${nearestNearbySos.medicalCard.bloodType}`
+                            : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleAlertMute}
+                      aria-label={
+                        isAlertSoundMuted
+                          ? 'Bunyikan suara alert SOS'
+                          : 'Bisukan suara alert SOS'
+                      }
+                      className="min-h-[36px] min-w-[36px] rounded-xl bg-red-700/80 hover:bg-red-800 flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      {isAlertSoundMuted ? (
+                        <VolumeX className="w-4 h-4" />
+                      ) : (
+                        <Volume2 className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedActiveSosId(nearestNearbySos.sosId)
+                      }
+                      className="min-h-[44px] px-3 rounded-xl bg-white text-red-700 hover:bg-red-50 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <AlertOctagon className="w-4 h-4 shrink-0" />
+                      Buka Medical ID
+                    </button>
+
+                    <a
+                      href={buildFacilityDirectionsUrl(
+                        nearestNearbySos.latitude,
+                        nearestNearbySos.longitude,
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs"
+                    >
+                      <Navigation className="w-4 h-4 shrink-0" />
+                      Direct Me There
+                    </a>
+                  </div>
+
+                  <SosViewerQuickCalls
+                    originLat={nearestNearbySos.latitude}
+                    originLng={nearestNearbySos.longitude}
+                    hasGpsFix={hasRealGpsFix}
+                    compact
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex-1 min-h-0">
+              <CircleSetupView onCircleReady={() => setSelectedTabIndex(0)} />
+            </div>
+          </div>
+        )}
+
+        {selectedTabIndex === 0 && hasActiveCircle && (
           <div className="w-full h-full relative">
             <CircleLeafletMap
               centerLat={currentLat}
               centerLng={currentLng}
+              isDark={isDark}
+              currentUserId={userProfile.userId}
               flyToTarget={flyToTarget}
               members={members}
               historyMember={historyMember}
               historyPoints={historyPoints}
-              onSelectMember={(m) => setDetailMember(m)}
+              onSelectMember={handleSelectMember}
+              facilities={facilitiesWithDistance}
+              showFacilities={showFacilitiesLayer}
+              activeSosBeacons={beaconsWithDistance}
+              onSelectActiveSos={(beacon) => {
+                setSelectedActiveSosId(beacon.sosId);
+                moveMap(beacon.latitude, beacon.longitude, 16);
+              }}
             />
 
             {/* Top Floating Bar */}
@@ -329,113 +680,276 @@ export function GroupMapScreen({
                 <button
                   type="button"
                   onClick={() => setShowCircleSwitcherSheet(true)}
-                  className="flex-1 min-w-0 bg-white rounded-xl shadow-md px-3.5 py-2.5 flex items-center gap-2 hover:bg-slate-50 cursor-pointer border border-slate-200/80"
+                  className="flex-1 min-w-0 bg-white dark:bg-slate-900 rounded-xl shadow-md px-3.5 py-2.5 flex items-center gap-2 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer border border-slate-200/80 dark:border-slate-700"
                 >
-                  <Users className="w-5 h-5 text-slate-900 shrink-0" />
-                  <span className="flex-1 text-left text-sm font-bold text-slate-900 truncate">
+                  <Users className="w-5 h-5 text-slate-900 dark:text-slate-100 shrink-0" />
+                  <span className="flex-1 text-left text-sm font-bold text-slate-900 dark:text-white truncate">
                     {userProfile.activeCircleName}
                   </span>
-                  <ChevronDown className="w-4 h-4 text-slate-600 shrink-0" />
+                  <ChevronDown className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowFacilitiesLayer((v) => !v)}
+                  title={
+                    showFacilitiesLayer
+                      ? 'Sembunyikan pin IGD & Damkar'
+                      : 'Tampilkan pin IGD & Damkar'
+                  }
+                  aria-label={
+                    showFacilitiesLayer
+                      ? 'Sembunyikan pin IGD dan Damkar di peta'
+                      : 'Tampilkan pin IGD dan Damkar di peta'
+                  }
+                  aria-pressed={showFacilitiesLayer}
+                  className={`w-10 h-10 rounded-xl shadow-md flex items-center justify-center cursor-pointer border shrink-0 transition ${
+                    showFacilitiesLayer
+                      ? 'bg-red-600 hover:bg-red-700 text-white border-red-600'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 border-slate-200/80 dark:border-slate-700'
+                  }`}
+                >
+                  <Cross className="w-5 h-5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowFacilitiesDrawer(true)}
+                  title="Fasilitas Darurat Terdekat"
+                  aria-label="Buka daftar fasilitas darurat terdekat"
+                  className="h-10 px-2.5 sm:px-3 bg-white dark:bg-slate-900 rounded-xl shadow-md flex items-center justify-center gap-1.5 text-slate-900 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer border border-slate-200/80 dark:border-slate-700 shrink-0 text-xs font-bold"
+                >
+                  <ListFilter className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">IGD &amp; Damkar</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => void centerOnUserLocation()}
                   title="Pusatkan ke Lokasi Saya"
-                  className="w-10 h-10 bg-white rounded-xl shadow-md flex items-center justify-center text-slate-900 hover:bg-slate-50 cursor-pointer border border-slate-200/80 shrink-0"
+                  aria-label="Pusatkan ke Lokasi Saya"
+                  className="w-10 h-10 bg-white dark:bg-slate-900 rounded-xl shadow-md flex items-center justify-center text-slate-900 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer border border-slate-200/80 dark:border-slate-700 shrink-0"
                 >
                   <Crosshair className="w-5 h-5" />
                 </button>
-
-                <div className="relative shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setIsSimMenuOpen((v) => !v)}
-                    title="Uji Emulator"
-                    className="w-10 h-10 bg-white rounded-xl shadow-md flex items-center justify-center text-slate-900 hover:bg-slate-50 cursor-pointer border border-slate-200/80"
-                  >
-                    <FlaskConical className="w-5 h-5" />
-                  </button>
-
-                  {isSimMenuOpen && (
-                    <div className="absolute right-0 mt-1.5 w-60 bg-white rounded-xl shadow-lg border border-slate-200 py-1.5 z-30">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsSimMenuOpen(false);
-                          void circleService.triggerSimulatedNeighborAlert({
-                            victimLat: currentLat + 0.0011,
-                            victimLng: currentLng - 0.0005,
-                          });
-                        }}
-                        className="w-full text-left px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
-                      >
-                        Simulasi Alert Warga 300 m
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsSimMenuOpen(false);
-                          triggerSosCountdown(SosTriggerSource.fallDetector);
-                        }}
-                        className="w-full text-left px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
-                      >
-                        Simulasi Deteksi Benturan
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsSimMenuOpen(false);
-                          triggerSosCountdown(
-                            SosTriggerSource.homescreenWidget,
-                          );
-                        }}
-                        className="w-full text-left px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
-                      >
-                        Simulasi Tap Homescreen Widget
-                      </button>
-                    </div>
-                  )}
-                </div>
               </div>
 
+              {nearestNearbySos && (
+                <div
+                  role="alert"
+                  aria-live="assertive"
+                  className="pointer-events-auto p-3.5 rounded-2xl bg-red-600 text-white shadow-xl border border-red-400/70 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <AlertTriangle className="w-5 h-5 text-white shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-black tracking-tight leading-snug tabular-nums">
+                          Warga Butuh Bantuan di Sekitar Anda •{' '}
+                          {Math.max(1, Math.round(nearestNearbySos.distanceMeters))}{' '}
+                          m
+                        </p>
+                        <p className="text-xs text-red-100 truncate mt-0.5">
+                          {nearestNearbySos.medicalCard?.fullName ||
+                            'Warga BantuWarga'}
+                          {nearestNearbySos.medicalCard?.bloodType
+                            ? ` · Gol. Darah ${nearestNearbySos.medicalCard.bloodType}`
+                            : ''}
+                          {nearbySosBeacons.length > 1
+                            ? ` · +${nearbySosBeacons.length - 1} titik SOS lainnya`
+                            : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {notifPermission === 'default' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRequestNotifPermission()}
+                          title="Aktifkan notifikasi sistem"
+                          aria-label="Aktifkan notifikasi sistem"
+                          className="min-h-[36px] px-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Bell className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Notif</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleToggleAlertMute}
+                        title={
+                          isAlertSoundMuted
+                            ? 'Bunyikan suara alert SOS'
+                            : 'Bisukan suara alert SOS'
+                        }
+                        aria-label={
+                          isAlertSoundMuted
+                            ? 'Bunyikan suara alert SOS'
+                            : 'Bisukan suara alert SOS'
+                        }
+                        className="min-h-[36px] min-w-[36px] rounded-xl bg-red-700/80 hover:bg-red-800 flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        {isAlertSoundMuted ? (
+                          <VolumeX className="w-4 h-4" />
+                        ) : (
+                          <Volume2 className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedActiveSosId(nearestNearbySos.sosId);
+                        moveMap(
+                          nearestNearbySos.latitude,
+                          nearestNearbySos.longitude,
+                          16,
+                        );
+                      }}
+                      className="min-h-[44px] px-3 rounded-xl bg-white text-red-700 hover:bg-red-50 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <AlertOctagon className="w-4 h-4 shrink-0" />
+                      Buka Medical ID
+                    </button>
+
+                    <a
+                      href={buildFacilityDirectionsUrl(
+                        nearestNearbySos.latitude,
+                        nearestNearbySos.longitude,
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs"
+                    >
+                      <Navigation className="w-4 h-4 shrink-0" />
+                      Direct Me There
+                    </a>
+                  </div>
+
+                  <SosViewerQuickCalls
+                    originLat={nearestNearbySos.latitude}
+                    originLng={nearestNearbySos.longitude}
+                    hasGpsFix={hasRealGpsFix}
+                    compact
+                  />
+                </div>
+              )}
+
+              {mediumImpactBanner && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="pointer-events-auto p-3 rounded-xl bg-amber-50 dark:bg-amber-950/95 border border-amber-400 dark:border-amber-700 shadow-md flex items-center justify-between gap-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-amber-900 dark:text-amber-200">
+                      Benturan Sedang Terdeteksi
+                    </p>
+                    <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5">
+                      Hentakan kuat terdeteksi pada perangkat. Pastikan kondisi Anda aman.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMediumImpactBanner(false);
+                        triggerSosCountdown(SosTriggerSource.fallDetector);
+                      }}
+                      className="min-h-[36px] px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Butuh SOS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMediumImpactBanner(false)}
+                      className="min-h-[36px] px-3 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 text-amber-900 dark:text-amber-200 text-xs font-semibold cursor-pointer"
+                    >
+                      Saya Aman
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {quotaBanner && (
-                <div className="pointer-events-auto p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800 shadow-xs">
+                <div className="pointer-events-auto p-2.5 rounded-xl bg-red-50 dark:bg-red-950/80 border border-red-200 dark:border-red-800 text-xs font-semibold text-red-800 dark:text-red-200 shadow-xs">
                   {quotaBanner}
                 </div>
               )}
 
-              {statusNote && (
-                <div className="pointer-events-auto p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 shadow-xs">
-                  {statusNote}
+              {gpsError && (
+                <div
+                  role="alert"
+                  className="pointer-events-auto p-3 rounded-xl bg-amber-50 dark:bg-amber-950/95 border border-amber-300 dark:border-amber-700 text-xs text-amber-950 dark:text-amber-100 shadow-md flex items-start justify-between gap-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="font-extrabold">{gpsError.title}</p>
+                    <p className="mt-0.5 leading-snug opacity-90">
+                      {gpsError.message}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void requestAndStartGps()}
+                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold shrink-0 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Aktifkan GPS
+                  </button>
                 </div>
               )}
 
               {lowBatteryMembers.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = lowBatteryMembers[0];
-                    moveMap(target.latitude, target.longitude, 16);
-                    setDetailMember(target);
-                  }}
-                  className="pointer-events-auto w-full px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-500 shadow-md flex items-center gap-2 text-left cursor-pointer hover:bg-amber-100/70 transition"
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="pointer-events-auto w-full px-3 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/95 border border-amber-500/90 dark:border-amber-600 shadow-md flex items-center gap-2.5"
                 >
-                  <BatteryWarning className="w-5 h-5 text-amber-700 shrink-0" />
-                  <span className="flex-1 text-xs font-bold text-amber-900">
-                    Peringatan Baterai &lt;15%: {lowBatteryMembers[0].name} (
-                    {lowBatteryMembers[0].batteryLevel}%)
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-amber-700 shrink-0" />
-                </button>
+                  <BatteryWarning className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = lowBatteryMembers[0];
+                      moveMap(target.latitude, target.longitude, 16);
+                      setDetailMember(target);
+                    }}
+                    className="flex-1 min-w-0 text-left cursor-pointer group"
+                  >
+                    <p className="text-xs font-extrabold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                      <span>Battery Low (&lt;15%)</span>
+                      {lowBatteryMembers.length > 1 && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-200/80 dark:bg-amber-900 text-[10px] font-bold">
+                          {lowBatteryMembers.length} anggota
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 truncate mt-0.5">
+                      {lowBatteryMembers
+                        .map(
+                          (m) =>
+                            `${formatMemberDisplayName(m, userProfile.userId)} (${formatBatteryBadgeText(m.batteryLevel, m.isCharging)})`,
+                        )
+                        .join(', ')}
+                    </p>
+                  </button>
+                  <ChevronRight className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                </div>
               )}
 
               {historyMember && (
-                <div className="pointer-events-auto p-2.5 rounded-xl bg-white shadow-md border border-slate-200 space-y-2">
+                <div className="pointer-events-auto p-2.5 rounded-xl bg-white dark:bg-slate-900 shadow-md border border-slate-200 dark:border-slate-700 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[13px] font-bold text-slate-900 truncate">
-                      Histori {historyMember.name} ({historyPoints.length}{' '}
-                      titik)
+                    <span className="text-[13px] font-bold text-slate-900 dark:text-white truncate">
+                      Histori{' '}
+                      {formatMemberDisplayName(
+                        historyMember,
+                        userProfile.userId,
+                      )}{' '}
+                      ({historyPoints.length} titik)
                     </span>
                     <button
                       type="button"
@@ -443,12 +957,12 @@ export function GroupMapScreen({
                         setHistoryMember(null);
                         setHistoryPoints([]);
                       }}
-                      className="text-xs font-semibold text-slate-700 hover:text-slate-900 px-2 py-1 cursor-pointer"
+                      className="text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white px-2 py-1 cursor-pointer"
                     >
                       Tutup Histori
                     </button>
                   </div>
-                  <div className="grid grid-cols-3 rounded-full border border-slate-300 overflow-hidden text-xs font-semibold">
+                  <div className="grid grid-cols-3 rounded-full border border-slate-300 dark:border-slate-700 overflow-hidden text-xs font-semibold">
                     {[
                       { label: '1 Jam', ms: 1 * HOUR_MS },
                       { label: '6 Jam', ms: 6 * HOUR_MS },
@@ -462,8 +976,8 @@ export function GroupMapScreen({
                           onClick={() => void changeHistoryRange(seg.ms)}
                           className={`py-1.5 cursor-pointer transition ${
                             active
-                              ? 'bg-slate-900 text-white'
-                              : 'bg-white text-slate-700 hover:bg-slate-50'
+                              ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                           }`}
                         >
                           {seg.label}
@@ -475,70 +989,72 @@ export function GroupMapScreen({
               )}
             </div>
 
-            {/* Community 300m Alert Card */}
+            {/* Community 300m Alert Card (fallback) */}
             {showCommunityAlert && communityAlert && (
               <div
                 className={`absolute left-3 right-3 z-20 max-w-2xl mx-auto transition-all ${
                   isSheetExpanded ? 'bottom-[56%]' : 'bottom-[216px]'
                 }`}
               >
-                <div className="p-3.5 bg-white rounded-[14px] shadow-xl border border-slate-200 space-y-2.5">
-                  <div className="flex items-center gap-2">
-                    <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
-                    <h4 className="text-sm font-extrabold text-slate-900">
-                      SOS Warga Sekitar (
-                      {Math.round(communityAlert.distanceMeters)} m · Ping #
-                      {communityAlert.pingCount})
-                    </h4>
+                <div className="p-3.5 bg-red-600 text-white rounded-[14px] shadow-xl border border-red-400/70 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AlertTriangle className="w-5 h-5 text-white shrink-0" />
+                      <h4 className="text-sm font-extrabold truncate tabular-nums">
+                        Warga Butuh Bantuan di Sekitar Anda •{' '}
+                        {Math.max(1, Math.round(communityAlert.distanceMeters))}{' '}
+                        m
+                      </h4>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleToggleAlertMute}
+                      aria-label={
+                        isAlertSoundMuted
+                          ? 'Bunyikan suara alert SOS'
+                          : 'Bisukan suara alert SOS'
+                      }
+                      className="min-h-[36px] min-w-[36px] rounded-xl bg-red-700/80 hover:bg-red-800 flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      {isAlertSoundMuted ? (
+                        <VolumeX className="w-4 h-4" />
+                      ) : (
+                        <Volume2 className="w-4 h-4" />
+                      )}
+                    </button>
                   </div>
 
-                  <p className="text-[13px] text-slate-700">
+                  <p className="text-xs text-red-100">
                     {communityAlert.victimName} · {communityAlert.areaHint}
                   </p>
 
-                  <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+                  <div className="p-2.5 rounded-lg bg-red-700/70 border border-red-400/40 text-xs text-red-50 leading-relaxed">
                     {COMMUNITY_SAFETY_CAUTION_NOTE}
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void circleService.respondToCommunityAlert(
-                          CommunityAlertResponse.directedViaMaps,
-                        );
-                        ExternalActionService.launchGoogleMapsDirectMe(
-                          communityAlert.latitude,
-                          communityAlert.longitude,
-                        );
-                      }}
-                      className="flex-1 h-10 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Navigation className="w-4 h-4" />
-                      Direct Me
-                    </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void circleService.respondToCommunityAlert(
+                        CommunityAlertResponse.directedViaMaps,
+                      );
+                      ExternalActionService.launchGoogleMapsDirectMe(
+                        communityAlert.latitude,
+                        communityAlert.longitude,
+                      );
+                    }}
+                    className="w-full min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Navigation className="w-4 h-4" />
+                    Direct Me There
+                  </button>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void circleService.respondToCommunityAlert(
-                          CommunityAlertResponse.ignored,
-                        )
-                      }
-                      className="h-10 px-4 rounded-full border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
-                    >
-                      Ignore
-                    </button>
-
-                    <button
-                      type="button"
-                      title="Panggil 110"
-                      onClick={() => ExternalActionService.callNumber('110')}
-                      className="w-10 h-10 rounded-full bg-red-50 hover:bg-red-100 flex items-center justify-center text-red-600 cursor-pointer shrink-0"
-                    >
-                      <Phone className="w-4 h-4" />
-                    </button>
-                  </div>
+                  <SosViewerQuickCalls
+                    originLat={communityAlert.latitude}
+                    originLng={communityAlert.longitude}
+                    hasGpsFix={hasRealGpsFix}
+                    compact
+                  />
                 </div>
               </div>
             )}
@@ -547,8 +1063,9 @@ export function GroupMapScreen({
             <button
               type="button"
               title="Tambah Anggota ke Circle"
+              aria-label="Tambah Anggota ke Circle"
               onClick={() => setShowAddPersonSheet(true)}
-              className={`absolute right-4 z-20 w-13 h-13 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white shadow-lg flex items-center justify-center cursor-pointer transition-all ${
+              className={`absolute right-4 z-20 w-13 h-13 rounded-2xl bg-slate-900 dark:bg-slate-900 hover:bg-slate-800 dark:hover:bg-slate-800 text-white dark:text-slate-100 border border-transparent dark:border-slate-700 shadow-lg flex items-center justify-center cursor-pointer transition-all ${
                 isSheetExpanded ? 'bottom-[56%]' : 'bottom-[212px]'
               }`}
             >
@@ -557,7 +1074,7 @@ export function GroupMapScreen({
 
             {/* Bottom Member Sheet */}
             <div
-              className={`absolute bottom-0 left-0 right-0 z-20 bg-white rounded-t-[22px] shadow-[0_-4px_20px_rgba(15,23,42,0.12)] flex flex-col transition-all duration-200 ${
+              className={`absolute bottom-0 left-0 right-0 z-20 bg-white dark:bg-slate-900 border-t border-slate-200/70 dark:border-slate-800 rounded-t-[22px] shadow-[0_-4px_20px_rgba(15,23,42,0.12)] flex flex-col transition-all duration-200 ${
                 isSheetExpanded ? 'h-[54%]' : 'h-[196px]'
               }`}
             >
@@ -565,20 +1082,20 @@ export function GroupMapScreen({
                 type="button"
                 onClick={() => setIsSheetExpanded((v) => !v)}
                 className="w-full pt-2.5 pb-1.5 flex flex-col items-center cursor-pointer shrink-0"
-                title={isSheetExpanded ? 'Perkecil daftar' : 'Perluas daftar'}
+                aria-label={isSheetExpanded ? 'Perkecil daftar' : 'Perluas daftar'}
               >
-                <span className="w-10 h-1 rounded-full bg-slate-300" />
+                <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
               </button>
 
               <div className="px-4 pb-2 flex items-center justify-between gap-2 shrink-0 max-w-2xl w-full mx-auto">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <h3 className="text-[17px] font-extrabold text-slate-900 truncate">
+                  <h3 className="text-[17px] font-extrabold text-slate-900 dark:text-white truncate">
                     {userProfile.activeCircleName}
                   </h3>
                   <button
                     type="button"
                     onClick={() => setIsSheetExpanded((v) => !v)}
-                    className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer"
+                    className="p-1 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                     aria-label="Toggle ukuran panel"
                   >
                     {isSheetExpanded ? (
@@ -592,16 +1109,20 @@ export function GroupMapScreen({
                 <button
                   type="button"
                   onClick={() => setShowAddPersonSheet(true)}
-                  className="px-3.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4" />
                   Add a person
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto px-4 pb-4 max-w-2xl w-full mx-auto divide-y divide-slate-100">
+              <div className="bw-member-sheet-scroll flex-1 overflow-y-auto px-4 pb-4 max-w-2xl w-full mx-auto divide-y divide-slate-100 dark:divide-slate-800">
                 {members.map((m) => {
                   const lowBat = isMemberLowBattery(m);
+                  const displayName = formatMemberDisplayName(
+                    m,
+                    userProfile.userId,
+                  );
                   return (
                     <button
                       key={m.userId}
@@ -610,26 +1131,32 @@ export function GroupMapScreen({
                         moveMap(m.latitude, m.longitude, 16);
                         setDetailMember(m);
                       }}
-                      className="w-full py-2.5 flex items-center gap-3 text-left hover:bg-slate-50 rounded-xl px-1 cursor-pointer transition"
+                      className="w-full py-2.5 flex items-center gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 rounded-xl px-1 cursor-pointer transition"
                     >
                       <div className="flex flex-col items-center shrink-0">
                         <MemberAvatar member={m} sizePx={44} />
                         <span
                           className={`mt-1 text-[11px] font-extrabold ${
-                            lowBat ? 'text-amber-700' : 'text-slate-700'
+                            lowBat
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-slate-700 dark:text-slate-300'
                           }`}
                         >
-                          {m.batteryLevel}%
+                          {formatBatteryBadgeText(m.batteryLevel, m.isCharging)}
                         </span>
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-bold text-slate-900 truncate">
-                          {m.name}
-                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                            {displayName}
+                          </p>
+                        </div>
                         <p
                           className={`text-xs truncate mt-0.5 ${
-                            lowBat ? 'text-amber-700' : 'text-slate-500'
+                            lowBat
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-slate-500 dark:text-slate-400'
                           }`}
                         >
                           {m.areaLabel} · Diperbarui{' '}
@@ -637,10 +1164,19 @@ export function GroupMapScreen({
                         </p>
                       </div>
 
-                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                      <ChevronRight className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
                     </button>
                   );
                 })}
+                {members.length <= 1 && (
+                  <div className="py-3 px-1 text-xs text-slate-500 dark:text-slate-400">
+                    Bagikan kode undangan{' '}
+                    <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                      {activeCircle?.inviteCode}
+                    </span>{' '}
+                    ke keluarga/kerabat agar posisi mereka ikut tampil real-time di Circle ini.
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -655,6 +1191,7 @@ export function GroupMapScreen({
             onTriggerOneTapSos={() =>
               triggerSosCountdown(SosTriggerSource.inAppButton)
             }
+            onOpenWhatsappSettings={openWhatsappSettings}
           />
         )}
 
@@ -662,24 +1199,23 @@ export function GroupMapScreen({
           <ProfileMedicalIdScreen
             userProfile={userProfile}
             activeIncident={activeIncident}
-            onSimulateFallSos={() =>
-              fallDetectionService.simulateImpactForTest(() =>
-                triggerSosCountdown(SosTriggerSource.fallDetector),
-              )
-            }
+            currentLatitude={currentLat}
+            currentLongitude={currentLng}
+            focusWhatsappSectionNonce={waSettingsScrollNonce}
+            onLeftLastCircle={() => setSelectedTabIndex(0)}
           />
         )}
       </main>
 
       {/* Bottom Navigation Bar */}
-      <nav className="h-16 bg-white border-t border-slate-200 flex items-center justify-around px-2 shrink-0 z-30">
+      <nav className="h-16 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-around px-2 shrink-0 z-30">
         <button
           type="button"
           onClick={() => setSelectedTabIndex(0)}
           className={`flex flex-col items-center justify-center gap-0.5 px-6 py-1.5 rounded-xl cursor-pointer transition ${
             selectedTabIndex === 0
-              ? 'text-slate-900 font-bold'
-              : 'text-slate-500 hover:text-slate-800'
+              ? 'text-slate-900 dark:text-white font-bold'
+              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
           }`}
         >
           <Users className="w-5 h-5" />
@@ -689,12 +1225,14 @@ export function GroupMapScreen({
         <button
           type="button"
           onClick={() => setSelectedTabIndex(1)}
-          className={`flex flex-col items-center justify-center gap-0.5 px-6 py-1.5 rounded-xl cursor-pointer transition text-red-600 ${
-            selectedTabIndex === 1 ? 'font-bold bg-red-50' : 'hover:bg-red-50/50'
+          className={`flex flex-col items-center justify-center gap-0.5 px-6 py-1.5 rounded-xl cursor-pointer transition text-red-600 dark:text-red-400 ${
+            selectedTabIndex === 1
+              ? 'font-bold bg-red-50 dark:bg-red-950/60'
+              : 'hover:bg-red-50/50 dark:hover:bg-red-950/30'
           }`}
         >
-          <AlertOctagon className="w-5 h-5 text-red-600" />
-          <span className="text-xs text-red-600">SOS</span>
+          <AlertOctagon className="w-5 h-5 text-red-600 dark:text-red-400" />
+          <span className="text-xs text-red-600 dark:text-red-400">SOS</span>
         </button>
 
         <button
@@ -702,8 +1240,8 @@ export function GroupMapScreen({
           onClick={() => setSelectedTabIndex(2)}
           className={`flex flex-col items-center justify-center gap-0.5 px-6 py-1.5 rounded-xl cursor-pointer transition ${
             selectedTabIndex === 2
-              ? 'text-slate-900 font-bold'
-              : 'text-slate-500 hover:text-slate-800'
+              ? 'text-slate-900 dark:text-white font-bold'
+              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
           }`}
         >
           <Settings className="w-5 h-5" />
@@ -711,87 +1249,93 @@ export function GroupMapScreen({
         </button>
       </nav>
 
-      {/* Modal: Add Person to Circle */}
+      {/* Modal: Invite Real Member */}
       {showAddPersonSheet && (
         <div
-          className="fixed inset-0 z-40 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setShowAddPersonSheet(false)}
         >
           <div
-            className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl p-5 space-y-3"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-person-title"
+            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3 max-h-[85vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-slate-900">
-                Tambah Anggota ke {activeCircle?.name ?? userProfile.activeCircleName}
+              <h3
+                id="add-person-title"
+                className="text-lg font-extrabold text-slate-900 dark:text-white"
+              >
+                Undang ke {activeCircle?.name ?? userProfile.activeCircleName}
               </h3>
               <button
                 type="button"
+                aria-label="Tutup tambah anggota"
                 onClick={() => setShowAddPersonSheet(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 font-mono text-xs font-bold text-slate-800">
-              Kode Undangan Circle: {activeCircle?.inviteCode ?? 'BW-4821'}
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2.5">
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                Kirimkan kode undangan di bawah kepada keluarga atau teman agar
+                mereka masuk ke Circle ini melalui menu{' '}
+                <strong>Gabung via Kode Undangan</strong>:
+              </p>
+              <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                <span className="font-mono text-base font-extrabold tracking-wider text-slate-900 dark:text-white">
+                  {activeCircle?.inviteCode ?? '-'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const code = activeCircle?.inviteCode ?? '';
+                    void navigator.clipboard?.writeText(code);
+                    setCopiedInviteNotice(true);
+                    window.setTimeout(() => setCopiedInviteNotice(false), 2000);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedInviteNotice ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      Tersalin
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      Salin Kode
+                    </>
+                  )}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const code = activeCircle?.inviteCode ?? '';
+                  const circleName =
+                    activeCircle?.name ?? userProfile.activeCircleName;
+                  const text = `Gabung ke Circle "${circleName}" di BantuWarga pakai kode undangan: ${code} — ${window.location.origin}`;
+                  if (navigator.share) {
+                    void navigator.share({
+                      title: 'Undangan Circle BantuWarga',
+                      text,
+                    }).catch(() => {});
+                  } else {
+                    void navigator.clipboard?.writeText(text);
+                    setCopiedInviteNotice(true);
+                    window.setTimeout(() => setCopiedInviteNotice(false), 2000);
+                  }
+                }}
+                className="w-full h-11 rounded-full bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Share2 className="w-4 h-4" />
+                Bagikan Undangan Circle
+              </button>
             </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Nama Anggota Baru (Simulasi Uji)
-              </label>
-              <input
-                type="text"
-                value={addName}
-                onChange={(e) => setAddName(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Hubungan (misal: Adik, Teman Kos)
-              </label>
-              <input
-                type="text"
-                value={addRelation}
-                onChange={(e) => setAddRelation(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
-                Nomor Telepon
-              </label>
-              <input
-                type="tel"
-                value={addPhone}
-                onChange={(e) => setAddPhone(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                void (async () => {
-                  await circleService.addSimulatedMember({
-                    groupId: userProfile.activeCircleId,
-                    name: addName,
-                    relation: addRelation,
-                    phoneNumber: addPhone,
-                  });
-                  setAddName('');
-                  setShowAddPersonSheet(false);
-                })();
-              }}
-              className="w-full h-12 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold cursor-pointer"
-            >
-              Tambahkan ke Circle
-            </button>
           </div>
         </div>
       )}
@@ -799,56 +1343,93 @@ export function GroupMapScreen({
       {/* Modal: Circle Switcher */}
       {showCircleSwitcherSheet && (
         <div
-          className="fixed inset-0 z-40 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setShowCircleSwitcherSheet(false)}
+          className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => {
+            setCircleActionError(null);
+            setConfirmLeaveCircleId(null);
+            setShowCircleSwitcherSheet(false);
+          }}
         >
           <div
-            className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl p-5 space-y-3"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="circle-switcher-title"
+            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-slate-900">
+              <h3
+                id="circle-switcher-title"
+                className="text-lg font-extrabold text-slate-900 dark:text-white"
+              >
                 Pilih atau Kelola Circle
               </h3>
               <button
                 type="button"
-                onClick={() => setShowCircleSwitcherSheet(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                aria-label="Tutup pengelola Circle"
+                onClick={() => {
+                  setCircleActionError(null);
+                  setConfirmLeaveCircleId(null);
+                  setShowCircleSwitcherSheet(false);
+                }}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto">
+            {circleActionError && (
+              <p
+                role="alert"
+                className="text-xs font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-xl px-3 py-2"
+              >
+                {circleActionError}
+              </p>
+            )}
+
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-56 overflow-y-auto">
               {userProfile.circles.map((circle) => {
                 const selected = circle.circleId === userProfile.activeCircleId;
                 return (
                   <button
                     key={circle.circleId}
                     type="button"
+                    disabled={isCircleBusy}
                     onClick={() => {
                       void (async () => {
-                        await authService.switchActiveCircle(circle.circleId);
-                        circleService.setActiveGroupId(circle.circleId);
-                        setShowCircleSwitcherSheet(false);
+                        setCircleActionError(null);
+                        setIsCircleBusy(true);
+                        try {
+                          await authService.switchActiveCircle(circle.circleId);
+                          circleService.setActiveGroupId(circle.circleId);
+                          setShowCircleSwitcherSheet(false);
+                        } catch (err) {
+                          setCircleActionError(
+                            err instanceof Error ? err.message : String(err),
+                          );
+                        } finally {
+                          setIsCircleBusy(false);
+                        }
                       })();
                     }}
-                    className="w-full py-2.5 flex items-center gap-3 text-left hover:bg-slate-50 rounded-lg px-1 cursor-pointer"
+                    className="w-full py-2.5 flex items-center gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg px-1 cursor-pointer"
                   >
                     <span
                       className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                        selected ? 'border-slate-900' : 'border-slate-400'
+                        selected
+                          ? 'border-slate-900 dark:border-slate-100'
+                          : 'border-slate-400 dark:border-slate-600'
                       }`}
                     >
                       {selected && (
-                        <span className="w-2 h-2 rounded-full bg-slate-900" />
+                        <span className="w-2 h-2 rounded-full bg-slate-900 dark:bg-slate-100" />
                       )}
                     </span>
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-slate-900">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">
                         {circle.name}
                       </p>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
                         Kode Undangan: {circle.inviteCode}
                       </p>
                     </div>
@@ -857,11 +1438,80 @@ export function GroupMapScreen({
               })}
             </div>
 
-            <hr className="border-slate-200" />
+            {activeCircle && (
+              <div className="pt-1">
+                {confirmLeaveCircleId === activeCircle.circleId ? (
+                  <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 space-y-2">
+                    <p className="text-xs font-semibold text-red-900 dark:text-red-200 leading-relaxed">
+                      Konfirmasi keluar dari Circle{' '}
+                      <strong>{activeCircle.name}</strong>? Data keanggotaan
+                      Anda di Circle ini akan dihapus.
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={isCircleBusy}
+                        onClick={() => {
+                          void (async () => {
+                            const leavingId = activeCircle.circleId;
+                            setCircleActionError(null);
+                            setIsCircleBusy(true);
+                            circleService.prepareLeaveCircle(leavingId);
+                            try {
+                              const updated =
+                                await authService.leaveCircle(leavingId);
+                              circleService.leaveCircleCleanup(
+                                leavingId,
+                                updated?.activeCircleId ?? '',
+                              );
+                              setConfirmLeaveCircleId(null);
+                              setShowCircleSwitcherSheet(false);
+                            } catch (err) {
+                              circleService.syncCurrentUser(userProfile);
+                              setCircleActionError(
+                                err instanceof Error ? err.message : String(err),
+                              );
+                            } finally {
+                              setIsCircleBusy(false);
+                            }
+                          })();
+                        }}
+                        className="flex-1 min-h-[40px] px-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
+                      >
+                        {isCircleBusy ? 'Memproses...' : 'Ya, Keluar Circle'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isCircleBusy}
+                        onClick={() => setConfirmLeaveCircleId(null)}
+                        className="min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isCircleBusy}
+                    onClick={() => {
+                      setCircleActionError(null);
+                      setConfirmLeaveCircleId(activeCircle.circleId);
+                    }}
+                    className="w-full min-h-[40px] px-3 rounded-xl border border-red-200 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/60 text-red-700 dark:text-red-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Keluar dari Circle {activeCircle.name}
+                  </button>
+                )}
+              </div>
+            )}
+
+            <hr className="border-slate-200 dark:border-slate-800" />
 
             <div className="flex items-end gap-2">
               <div className="flex-1">
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Buat Circle Baru
                 </label>
                 <input
@@ -869,22 +1519,33 @@ export function GroupMapScreen({
                   placeholder="Contoh: Keluarga"
                   value={newCircleName}
                   onChange={(e) => setNewCircleName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
                 />
               </div>
               <button
                 type="button"
+                disabled={isCircleBusy}
                 onClick={() => {
                   if (newCircleName.trim() === '') return;
                   void (async () => {
-                    const created =
-                      await authService.createCircle(newCircleName);
-                    circleService.setActiveGroupId(created.circleId);
-                    setNewCircleName('');
-                    setShowCircleSwitcherSheet(false);
+                    setCircleActionError(null);
+                    setIsCircleBusy(true);
+                    try {
+                      const created =
+                        await authService.createCircle(newCircleName);
+                      circleService.setActiveGroupId(created.circleId);
+                      setNewCircleName('');
+                      setShowCircleSwitcherSheet(false);
+                    } catch (err) {
+                      setCircleActionError(
+                        err instanceof Error ? err.message : String(err),
+                      );
+                    } finally {
+                      setIsCircleBusy(false);
+                    }
                   })();
                 }}
-                className="px-4 h-[38px] rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer shrink-0"
+                className="px-4 h-[38px] rounded-full bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-60"
               >
                 Buat
               </button>
@@ -892,30 +1553,41 @@ export function GroupMapScreen({
 
             <div className="flex items-end gap-2">
               <div className="flex-1">
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Gabung via Kode Undangan
                 </label>
                 <input
                   type="text"
-                  placeholder="BW-1234"
+                  placeholder="BW-1234KW"
                   value={joinInviteCode}
                   onChange={(e) => setJoinInviteCode(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
                 />
               </div>
               <button
                 type="button"
+                disabled={isCircleBusy}
                 onClick={() => {
                   if (joinInviteCode.trim() === '') return;
                   void (async () => {
-                    const joined =
-                      await authService.joinCircleByCode(joinInviteCode);
-                    circleService.setActiveGroupId(joined.circleId);
-                    setJoinInviteCode('');
-                    setShowCircleSwitcherSheet(false);
+                    setCircleActionError(null);
+                    setIsCircleBusy(true);
+                    try {
+                      const joined =
+                        await authService.joinCircleByCode(joinInviteCode);
+                      circleService.setActiveGroupId(joined.circleId);
+                      setJoinInviteCode('');
+                      setShowCircleSwitcherSheet(false);
+                    } catch (err) {
+                      setCircleActionError(
+                        err instanceof Error ? err.message : String(err),
+                      );
+                    } finally {
+                      setIsCircleBusy(false);
+                    }
                   })();
                 }}
-                className="px-4 h-[38px] rounded-full border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer shrink-0"
+                className="px-4 h-[38px] rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-60"
               >
                 Gabung
               </button>
@@ -927,21 +1599,27 @@ export function GroupMapScreen({
       {/* Modal: Member Detail Sheet */}
       {detailMember && (
         <div
-          className="fixed inset-0 z-40 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setDetailMember(null)}
         >
           <div
-            className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl p-5 space-y-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="member-detail-title"
+            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <MemberAvatar member={detailMember} sizePx={48} />
                 <div className="min-w-0">
-                  <h3 className="text-lg font-extrabold text-slate-900 truncate">
-                    {detailMember.name}
+                  <h3
+                    id="member-detail-title"
+                    className="text-lg font-extrabold text-slate-900 dark:text-white truncate"
+                  >
+                    {formatMemberDisplayName(detailMember, userProfile.userId)}
                   </h3>
-                  <p className="text-xs text-slate-600 truncate">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
                     {detailMember.areaLabel} ·{' '}
                     {formatClockHHMMSS(detailMember.updatedAt)}
                   </p>
@@ -949,34 +1627,42 @@ export function GroupMapScreen({
               </div>
               <button
                 type="button"
+                aria-label="Tutup detail anggota"
                 onClick={() => setDetailMember(null)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <p className="text-[11px] text-slate-500">Baterai Perangkat</p>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Baterai Perangkat
+                </p>
                 <p
                   className={`mt-1 text-[13px] font-bold ${
                     isMemberLowBattery(detailMember)
-                      ? 'text-amber-600'
-                      : 'text-slate-900'
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-slate-900 dark:text-white'
                   }`}
                 >
-                  {detailMember.batteryLevel}%
-                  {detailMember.isCharging
-                    ? ' (Mengisi)'
-                    : isMemberLowBattery(detailMember)
-                      ? ' (Kritis <15%)'
-                      : ''}
+                  {detailMember.batteryLevel === null
+                    ? 'Tidak tersedia (Browser tidak mendukung Battery API)'
+                    : `${detailMember.batteryLevel}%${
+                        detailMember.isCharging
+                          ? ' (Mengisi)'
+                          : isMemberLowBattery(detailMember)
+                            ? ' (Kritis <15%)'
+                            : ''
+                      }`}
                 </p>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <p className="text-[11px] text-slate-500">Koordinat</p>
-                <p className="mt-1 text-[13px] font-bold text-slate-900">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Koordinat
+                </p>
+                <p className="mt-1 text-[13px] font-bold text-slate-900 dark:text-white">
                   {detailMember.latitude.toFixed(4)},{' '}
                   {detailMember.longitude.toFixed(4)}
                 </p>
@@ -991,7 +1677,7 @@ export function GroupMapScreen({
                   setDetailMember(null);
                   void openInlineMemberHistory(target);
                 }}
-                className="h-12 rounded-full border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="h-12 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <History className="w-4 h-4" />
                 Lihat Histori
@@ -1007,7 +1693,7 @@ export function GroupMapScreen({
                     target.longitude,
                   );
                 }}
-                className="h-12 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="h-12 rounded-full bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-900 text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Navigation className="w-4 h-4" />
                 Direct Me
@@ -1017,6 +1703,70 @@ export function GroupMapScreen({
         </div>
       )}
 
+      {/* Modal: Fasilitas Darurat Terdekat (IGD & Damkar) */}
+      {showFacilitiesDrawer && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setShowFacilitiesDrawer(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="facilities-drawer-title"
+            className="w-full max-w-lg bg-slate-50 dark:bg-slate-950 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 flex flex-col max-h-[86vh] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 pt-4 pb-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-t-2xl flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h3
+                  id="facilities-drawer-title"
+                  className="text-base font-extrabold text-slate-900 dark:text-white truncate"
+                >
+                  Fasilitas Darurat Terdekat
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                  Bandung Raya · IGD &amp; Damkar · Tersedia offline
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup daftar fasilitas darurat"
+                onClick={() => setShowFacilitiesDrawer(false)}
+                className="min-h-[44px] min-w-[44px] rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="bw-member-sheet-scroll flex-1 overflow-y-auto p-4">
+              <EmergencyFacilitiesPanel
+                originLatitude={currentLat}
+                originLongitude={currentLng}
+                compactHeader
+                onFocusFacility={(facility) => {
+                  setShowFacilitiesLayer(true);
+                  setShowFacilitiesDrawer(false);
+                  moveMap(facility.koordinat.lat, facility.koordinat.lng, 16);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Medical ID & Info Kejadian Beacon SOS Aktif */}
+      {selectedActiveSos && (
+        <ActiveSosMedicalModal
+          beacon={selectedActiveSos}
+          currentUserId={userProfile.userId}
+          onClose={() => setSelectedActiveSosId(null)}
+          onResolveOwnSos={async (sosId) => {
+            await circleService.resolveSosBeaconById(sosId);
+            setSelectedActiveSosId(null);
+          }}
+        />
+      )}
+
       {/* Full-screen SOS Countdown / Active SOS Modal */}
       {countdownSource !== null && (
         <SosCountdownScreen
@@ -1024,11 +1774,14 @@ export function GroupMapScreen({
           userProfile={userProfile}
           initialLatitude={currentLat}
           initialLongitude={currentLng}
+          hasGpsFix={hasRealGpsFix}
           onClose={() => {
             setCountdownSource(null);
             void bindLocationStream();
           }}
-          onOpenDirectory={() => setSelectedTabIndex(1)}
+          onOpenDirectory={() => setSelectedTabIndex(2)}
+          onOpenFacilitiesDirectory={() => setSelectedTabIndex(1)}
+          onOpenWhatsappSettings={openWhatsappSettings}
         />
       )}
     </div>

@@ -14,6 +14,9 @@ export interface TrustedCircleMember {
   canViewLocation24x7: boolean;
 }
 
+export const DEFAULT_CUSTOM_EMERGENCY_MESSAGE =
+  'Membutuhkan bantuan darurat segera di lokasi terkini saya.';
+
 export interface SafetyPreferences {
   shareLocation24x7: boolean;
   optInCommunity300mAlert: boolean;
@@ -23,6 +26,7 @@ export interface SafetyPreferences {
   enforceDailySosQuota: boolean;
   dailySosQuotaLimit: number;
   sosTriggeredToday: number;
+  customEmergencyMessage: string;
 }
 
 export const DEFAULT_SAFETY_PREFERENCES: SafetyPreferences = {
@@ -34,6 +38,7 @@ export const DEFAULT_SAFETY_PREFERENCES: SafetyPreferences = {
   enforceDailySosQuota: false,
   dailySosQuotaLimit: 3,
   sosTriggeredToday: 0,
+  customEmergencyMessage: DEFAULT_CUSTOM_EMERGENCY_MESSAGE,
 };
 
 export function canTriggerSosToday(preferences: SafetyPreferences): boolean {

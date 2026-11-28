@@ -1,3 +1,9 @@
+import {
+  classifyGeolocationError,
+  type ClassifiedGeolocationError,
+} from '../utils/firebaseHelpers';
+import { batteryStatusService } from './batteryStatusService';
+
 export interface DevicePosition {
   latitude: number;
   longitude: number;
@@ -7,81 +13,101 @@ export interface DevicePosition {
 
 export interface DeviceTelemetrySnapshot {
   position: DevicePosition;
-  batteryLevel: number;
+  batteryLevel: number | null;
   isCharging: boolean;
 }
 
-interface NavigatorWithBattery extends Navigator {
-  getBattery?: () => Promise<{
-    level: number;
-    charging: boolean;
-  }>;
-}
+export type GeolocationResult =
+  | { ok: true; position: DevicePosition }
+  | { ok: false; error: ClassifiedGeolocationError };
 
 export class LocationTrackerService {
   private watchId: number | null = null;
   private isRunning = false;
   private lastEmergency: boolean | null = null;
 
-  async ensurePermission(): Promise<boolean> {
-    if (!('geolocation' in navigator)) return false;
-
+  async getPermissionState(): Promise<'granted' | 'prompt' | 'denied' | 'unsupported'> {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      return 'unsupported';
+    }
     try {
       if ('permissions' in navigator && navigator.permissions?.query) {
         const status = await navigator.permissions.query({
           name: 'geolocation' as PermissionName,
         });
-        if (status.state === 'denied') return false;
+        if (status.state === 'granted') return 'granted';
+        if (status.state === 'denied') return 'denied';
+        return 'prompt';
       }
-      return true;
+      return 'prompt';
     } catch {
-      return true;
+      return 'prompt';
     }
   }
 
-  async readBatteryStatus(): Promise<{ level: number; isCharging: boolean }> {
-    try {
-      const nav = navigator as NavigatorWithBattery;
-      if (typeof nav.getBattery === 'function') {
-        const battery = await nav.getBattery();
-        return {
-          level: Math.round(battery.level * 100),
-          isCharging: battery.charging,
-        };
-      }
-    } catch {
-      // Abaikan jika Battery API tidak tersedia pada browser.
-    }
-    return { level: 85, isCharging: false };
+  async ensurePermission(): Promise<boolean> {
+    const state = await this.getPermissionState();
+    return state !== 'denied' && state !== 'unsupported';
   }
 
-  async getCurrentPositionSafe(): Promise<DevicePosition | null> {
-    if (!('geolocation' in navigator)) return null;
+  async readBatteryStatus(): Promise<{ level: number | null; isCharging: boolean }> {
+    const snapshot = await batteryStatusService.readOnce();
+    return {
+      level: snapshot.level,
+      isCharging: snapshot.isCharging,
+    };
+  }
+
+  async getCurrentPositionWithResult(): Promise<GeolocationResult> {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      return {
+        ok: false,
+        error: {
+          kind: 'unsupported',
+          title: 'Browser tidak mendukung GPS',
+          message:
+            'Perangkat atau browser ini tidak menyediakan fitur Geolocation API.',
+        },
+      };
+    }
 
     return new Promise((resolve) => {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           resolve({
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-            accuracy: pos.coords.accuracy ?? 10,
-            speed: pos.coords.speed ?? 0,
+            ok: true,
+            position: {
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+              accuracy: pos.coords.accuracy ?? 10,
+              speed: pos.coords.speed ?? 0,
+            },
           });
         },
-        () => resolve(null),
+        (err) => {
+          resolve({
+            ok: false,
+            error: classifyGeolocationError(err),
+          });
+        },
         {
           enableHighAccuracy: true,
-          timeout: 6000,
-          maximumAge: 15000,
+          timeout: 10000,
+          maximumAge: 10000,
         },
       );
     });
   }
 
+  async getCurrentPositionSafe(): Promise<DevicePosition | null> {
+    const res = await this.getCurrentPositionWithResult();
+    return res.ok ? res.position : null;
+  }
+
   async startTracking(params: {
     isEmergency: boolean;
     onTelemetryChanged: (snapshot: DeviceTelemetrySnapshot) => void;
-    onError?: (errorMessage: string) => void;
+    onError?: (error: ClassifiedGeolocationError) => void;
   }): Promise<void> {
     if (this.isRunning && this.lastEmergency === params.isEmergency) {
       return;
@@ -89,8 +115,13 @@ export class LocationTrackerService {
 
     this.stopTracking();
 
-    if (!('geolocation' in navigator)) {
-      params.onError?.('Geolocation browser tidak tersedia.');
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      params.onError?.({
+        kind: 'unsupported',
+        title: 'Browser tidak mendukung GPS',
+        message:
+          'Perangkat atau browser ini tidak mendukung Geolocation API.',
+      });
       return;
     }
 
@@ -113,11 +144,11 @@ export class LocationTrackerService {
       },
       (err) => {
         this.isRunning = false;
-        params.onError?.(err.message || 'Izin lokasi ditolak atau tidak tersedia.');
+        params.onError?.(classifyGeolocationError(err));
       },
       {
         enableHighAccuracy: true,
-        timeout: params.isEmergency ? 5000 : 10000,
+        timeout: params.isEmergency ? 6000 : 12000,
         maximumAge: params.isEmergency ? 0 : 10000,
       },
     );
@@ -126,7 +157,11 @@ export class LocationTrackerService {
   stopTracking(): void {
     this.isRunning = false;
     this.lastEmergency = null;
-    if (this.watchId !== null && 'geolocation' in navigator) {
+    if (
+      this.watchId !== null &&
+      typeof navigator !== 'undefined' &&
+      'geolocation' in navigator
+    ) {
       navigator.geolocation.clearWatch(this.watchId);
       this.watchId = null;
     }

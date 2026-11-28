@@ -1,15 +1,17 @@
 export enum EmergencyCategory {
-  police = 'police',
   ambulance = 'ambulance',
+  police = 'police',
   fire = 'fire',
-  rescue = 'rescue',
+  sar = 'sar',
+  emergency = 'emergency',
 }
 
 export const EMERGENCY_CATEGORY_LABELS: Record<EmergencyCategory, string> = {
+  [EmergencyCategory.ambulance]: 'Ambulans',
   [EmergencyCategory.police]: 'Kepolisian',
-  [EmergencyCategory.ambulance]: 'Ambulans & Medis',
   [EmergencyCategory.fire]: 'Pemadam Kebakaran',
-  [EmergencyCategory.rescue]: 'SAR & Kedaruratan',
+  [EmergencyCategory.sar]: 'SAR',
+  [EmergencyCategory.emergency]: 'Kedaruratan',
 };
 
 export interface BandungEmergencyContact {
@@ -34,7 +36,7 @@ export const BANDUNG_EMERGENCY_CONTACTS: BandungEmergencyContact[] = [
     id: 'nasional-112',
     name: 'Layanan Darurat Terpadu 112',
     phoneNumber: '112',
-    category: EmergencyCategory.rescue,
+    category: EmergencyCategory.emergency,
     coverageArea: 'Nasional / Kota Terintegrasi',
     address: 'Nomor Tunggal Panggilan Darurat Bebas Pulsa',
   },
@@ -58,7 +60,7 @@ export const BANDUNG_EMERGENCY_CONTACTS: BandungEmergencyContact[] = [
     id: 'basarnas-115',
     name: 'BASARNAS (Pencarian & Pertolongan)',
     phoneNumber: '115',
-    category: EmergencyCategory.rescue,
+    category: EmergencyCategory.sar,
     coverageArea: 'Nasional',
     address: 'Layanan SAR Darurat 24 Jam',
   },

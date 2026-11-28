@@ -1,17 +1,37 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import L from 'leaflet';
 import type { LocationHistoryPoint } from '../models/locationHistoryPoint';
 import { isMemberLowBattery, type MemberLocation } from '../models/memberLocation';
+import {
+  formatMemberDisplayName,
+  getMapTileContainerClass,
+  getMapTileUrl,
+  stripSelfSuffix,
+} from '../utils/circleHelpers';
+import { formatBatteryBadgeText } from '../utils/batteryHelpers';
+import {
+  buildFacilityDirectionsUrl,
+  buildFacilityTelHref,
+  formatFacilityDistance,
+  type EmergencyFacilityWithDistance,
+} from '../utils/facilityHelpers';
+import type { ActiveSosBeaconWithDistance } from '../utils/sosBeaconHelpers';
 
 interface CircleLeafletMapProps {
   centerLat: number;
   centerLng: number;
   zoom?: number;
+  isDark: boolean;
+  currentUserId: string;
   flyToTarget?: { lat: number; lng: number; zoom: number; nonce: number } | null;
   members: MemberLocation[];
   historyMember: MemberLocation | null;
   historyPoints: LocationHistoryPoint[];
   onSelectMember: (member: MemberLocation) => void;
+  facilities?: EmergencyFacilityWithDistance[];
+  showFacilities?: boolean;
+  activeSosBeacons?: ActiveSosBeaconWithDistance[];
+  onSelectActiveSos?: (beacon: ActiveSosBeaconWithDistance) => void;
 }
 
 function escapeHtml(input: string): string {
@@ -23,28 +43,244 @@ function escapeHtml(input: string): string {
     .replace(/'/g, '&#39;');
 }
 
-export function CircleLeafletMap({
+function buildFacilityDivIcon(
+  facility: EmergencyFacilityWithDistance,
+  isDark: boolean,
+): L.DivIcon {
+  const isIgd = facility.kategori === 'IGD';
+  const badgeBg = isIgd ? '#DC2626' : '#EA580C';
+  const borderColor = isDark ? '#0F172A' : '#FFFFFF';
+  const labelBg = isDark ? '#0F172A' : '#FFFFFF';
+  const labelText = isDark ? '#F8FAFC' : '#0F172A';
+  const labelBorder = isDark ? '#334155' : '#E2E8F0';
+  const shortTag = isIgd ? 'IGD' : 'DAMKAR';
+
+  const svgIcon = isIgd
+    ? `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 2a2 2 0 0 0-2 2v5H4a2 2 0 0 0-2 2v2c0 1.1.9 2 2 2h5v5c0 1.1.9 2 2 2h2a2 2 0 0 0 2-2v-5h5a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2h-5V4a2 2 0 0 0-2-2h-2z"/></svg>`
+    : `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`;
+
+  const html = `
+    <div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;user-select:none;width:82px;">
+      <div style="width:28px;height:28px;border-radius:10px;background:${badgeBg};border:2px solid ${borderColor};display:flex;align-items:center;justify-content:center;box-shadow:0 3px 8px rgba(15,23,42,0.32);">
+        ${svgIcon}
+      </div>
+      <div style="margin-top:2px;padding:1px 5px;border-radius:5px;background:${labelBg};border:1px solid ${labelBorder};font-size:9px;font-weight:800;letter-spacing:0.03em;color:${labelText};white-space:nowrap;box-shadow:0 1px 3px rgba(15,23,42,0.2);">
+        ${shortTag}
+      </div>
+    </div>
+  `;
+
+  return L.divIcon({
+    html,
+    className: 'bw-facility-marker-wrapper',
+    iconSize: [82, 48],
+    iconAnchor: [41, 20],
+    popupAnchor: [0, -18],
+  });
+}
+
+function buildFacilityPopupHtml(
+  facility: EmergencyFacilityWithDistance,
+  isDark: boolean,
+): string {
+  const isIgd = facility.kategori === 'IGD';
+  const categoryLabel = isIgd ? 'IGD Rumah Sakit' : 'Pos Damkar';
+  const categoryColor = isIgd
+    ? isDark
+      ? '#FDA4AF'
+      : '#BE123C'
+    : isDark
+      ? '#FDBA74'
+      : '#C2410C';
+  const titleColor = isDark ? '#F8FAFC' : '#0F172A';
+  const metaColor = isDark ? '#CBD5E1' : '#475569';
+  const telBtnBg = isDark ? '#1E293B' : '#F1F5F9';
+  const telBtnText = isDark ? '#F8FAFC' : '#0F172A';
+  const routeBtnBg = isDark ? '#F8FAFC' : '#0F172A';
+  const routeBtnText = isDark ? '#0F172A' : '#FFFFFF';
+
+  const telHref = escapeHtml(buildFacilityTelHref(facility.telepon));
+  const routeHref = escapeHtml(
+    buildFacilityDirectionsUrl(facility.koordinat.lat, facility.koordinat.lng),
+  );
+  const distText = escapeHtml(formatFacilityDistance(facility.distanceMeters));
+
+  return `
+    <div style="min-width:210px;max-width:240px;font-family:inherit;">
+      <p style="margin:0;font-size:11px;font-weight:700;color:${categoryColor};">
+        ${escapeHtml(categoryLabel)} · ${escapeHtml(facility.wilayah)} · ${distText}
+      </p>
+      <h4 style="margin:4px 0 0;font-size:13px;font-weight:800;color:${titleColor};line-height:1.3;">
+        ${escapeHtml(facility.nama)}
+      </h4>
+      <p style="margin:4px 0 10px;font-size:11px;color:${metaColor};line-height:1.35;">
+        ${escapeHtml(facility.alamat)}
+      </p>
+      <div style="display:flex;gap:6px;">
+        <a href="${telHref}" style="flex:1;padding:7px 8px;border-radius:9px;background:${telBtnBg};color:${telBtnText};font-size:11px;font-weight:700;text-align:center;text-decoration:none;display:inline-block;">
+          Telepon
+        </a>
+        <a href="${routeHref}" target="_blank" rel="noopener noreferrer" style="flex:1;padding:7px 8px;border-radius:9px;background:${routeBtnBg};color:${routeBtnText};font-size:11px;font-weight:700;text-align:center;text-decoration:none;display:inline-block;">
+          Rute Maps
+        </a>
+      </div>
+    </div>
+  `;
+}
+
+function buildMemberDivIcon(
+  m: MemberLocation,
+  currentUserId: string,
+  isDark: boolean,
+): L.DivIcon {
+  const lowBat = isMemberLowBattery(m);
+  const cleanName = stripSelfSuffix(m.name) || 'Anggota';
+  const displayName = formatMemberDisplayName(m, currentUserId);
+  const firstName = escapeHtml(cleanName.split(/\s+/)[0] || 'Anggota');
+  const isSelf = m.userId === currentUserId;
+  const labelText = isSelf ? `${firstName} (Saya)` : firstName;
+
+  const ringColor = m.isEmergency
+    ? '#DC2626'
+    : lowBat
+      ? '#D97706'
+      : isDark
+        ? '#E2E8F0'
+        : '#0F172A';
+  const ringBg = m.isEmergency
+    ? '#DC2626'
+    : lowBat
+      ? '#D97706'
+      : isDark
+        ? '#0F172A'
+        : '#FFFFFF';
+
+  const initial = escapeHtml((displayName[0] || '?').toUpperCase());
+  const badgeBg = isDark ? '#0F172A' : '#FFFFFF';
+  const badgeBorder = lowBat
+    ? '#D97706'
+    : isDark
+      ? '#334155'
+      : '#E2E8F0';
+  const badgeText = lowBat
+    ? isDark
+      ? '#FBBF24'
+      : '#B45309'
+    : isDark
+      ? '#F8FAFC'
+      : '#0F172A';
+
+  const avatarInner = m.avatarPath
+    ? `<img src="${escapeHtml(m.avatarPath)}" alt="${firstName}" style="width:36px;height:36px;border-radius:9999px;object-fit:cover;display:block;" />`
+    : `<div style="width:36px;height:36px;border-radius:9999px;background:${escapeHtml(m.avatarColorHex || '#0F172A')};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;">${initial}</div>`;
+
+  const pulseClass = m.isEmergency ? 'animate-pulse' : '';
+
+  const batteryLabel = escapeHtml(
+    formatBatteryBadgeText(m.batteryLevel, m.isCharging),
+  );
+
+  const html = `
+    <div class="flex flex-col items-center cursor-pointer select-none ${pulseClass}" style="width:128px;">
+      <div style="padding:2px;border-radius:9999px;background:${ringBg};border:2px solid ${ringColor};box-shadow:0 2px 6px rgba(15,23,42,0.28);">
+        ${avatarInner}
+      </div>
+      <div style="margin-top:2px;padding:2px 6px;border-radius:6px;background:${badgeBg};border:1px solid ${badgeBorder};font-size:10px;font-weight:700;color:${badgeText};white-space:nowrap;max-width:126px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 3px rgba(15,23,42,0.2);">
+        ${labelText} · ${batteryLabel}
+      </div>
+    </div>
+  `;
+
+  return L.divIcon({
+    html,
+    className: 'bw-member-marker-wrapper',
+    iconSize: [128, 72],
+    iconAnchor: [64, 36],
+  });
+}
+
+function buildSosBeaconDivIcon(
+  beacon: ActiveSosBeaconWithDistance,
+  isDark: boolean,
+): L.DivIcon {
+  const victimName =
+    beacon.medicalCard?.fullName?.trim().split(/\s+/)[0] || 'Warga';
+  const bloodType = beacon.medicalCard?.bloodType?.trim();
+  const label = bloodType
+    ? `SOS · ${victimName} (${bloodType})`
+    : `SOS · ${victimName}`;
+  const safeLabel = escapeHtml(label);
+  const borderColor = isDark ? '#0F172A' : '#FFFFFF';
+  const badgeBg = '#B91C1C';
+
+  const html = `
+    <div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;user-select:none;width:144px;">
+      <div style="position:relative;width:44px;height:44px;display:flex;align-items:center;justify-content:center;">
+        <span class="bw-sos-pulse-ring" style="position:absolute;inset:0;border-radius:9999px;background:rgba(220,38,38,0.45);border:2px solid #EF4444;"></span>
+        <div style="position:relative;width:32px;height:32px;border-radius:9999px;background:#DC2626;border:2.5px solid ${borderColor};display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(220,38,38,0.55);">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+        </div>
+      </div>
+      <div style="margin-top:2px;padding:2px 7px;border-radius:7px;background:${badgeBg};border:1px solid ${borderColor};font-size:10px;font-weight:800;letter-spacing:0.02em;color:#FFFFFF;white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 6px rgba(15,23,42,0.35);">
+        ${safeLabel}
+      </div>
+    </div>
+  `;
+
+  return L.divIcon({
+    html,
+    className: 'bw-sos-beacon-wrapper',
+    iconSize: [144, 68],
+    iconAnchor: [72, 24],
+  });
+}
+
+export const CircleLeafletMap = memo(function CircleLeafletMap({
   centerLat,
   centerLng,
   zoom = 15.5,
+  isDark,
+  currentUserId,
   flyToTarget,
   members,
   historyMember,
   historyPoints,
   onSelectMember,
+  facilities = [],
+  showFacilities = true,
+  activeSosBeacons = [],
+  onSelectActiveSos,
 }: CircleLeafletMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const facilityLayerRef = useRef<L.LayerGroup | null>(null);
   const memberLayerRef = useRef<L.LayerGroup | null>(null);
+  const sosBeaconLayerRef = useRef<L.LayerGroup | null>(null);
+  const markerInstancesRef = useRef<
+    Map<string, { marker: L.Marker; signature: string; member: MemberLocation }>
+  >(new Map());
+  const sosMarkerInstancesRef = useRef<
+    Map<
+      string,
+      { marker: L.Marker; signature: string; beacon: ActiveSosBeaconWithDistance }
+    >
+  >(new Map());
   const historyLayerRef = useRef<L.LayerGroup | null>(null);
   const onSelectMemberRef = useRef(onSelectMember);
   onSelectMemberRef.current = onSelectMember;
-  const initialCenterRef = useRef({ lat: centerLat, lng: centerLng, zoom });
+  const onSelectActiveSosRef = useRef(onSelectActiveSos);
+  onSelectActiveSosRef.current = onSelectActiveSos;
+  const initialConfigRef = useRef({
+    lat: centerLat,
+    lng: centerLng,
+    zoom,
+  });
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    const { lat, lng, zoom: initialZoom } = initialCenterRef.current;
+    const { lat, lng, zoom: initialZoom } = initialConfigRef.current;
     const map = L.map(containerRef.current, {
       center: [lat, lng],
       zoom: initialZoom,
@@ -52,19 +288,28 @@ export function CircleLeafletMap({
       attributionControl: true,
     });
 
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    tileLayerRef.current = L.tileLayer(getMapTileUrl(), {
       attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19,
     }).addTo(map);
 
     historyLayerRef.current = L.layerGroup().addTo(map);
+    facilityLayerRef.current = L.layerGroup().addTo(map);
     memberLayerRef.current = L.layerGroup().addTo(map);
+    sosBeaconLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
+    const markerMap = markerInstancesRef.current;
+    const sosMarkerMap = sosMarkerInstancesRef.current;
     return () => {
+      markerMap.clear();
+      sosMarkerMap.clear();
       map.remove();
       mapRef.current = null;
+      tileLayerRef.current = null;
+      facilityLayerRef.current = null;
       memberLayerRef.current = null;
+      sosBeaconLayerRef.current = null;
       historyLayerRef.current = null;
     };
   }, []);
@@ -75,6 +320,31 @@ export function CircleLeafletMap({
       animate: true,
     });
   }, [flyToTarget]);
+
+  useEffect(() => {
+    const layer = facilityLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+
+    if (!showFacilities || facilities.length === 0) return;
+
+    for (const facility of facilities) {
+      const icon = buildFacilityDivIcon(facility, isDark);
+      const marker = L.marker(
+        [facility.koordinat.lat, facility.koordinat.lng],
+        {
+          icon,
+          zIndexOffset: -100,
+          title: facility.nama,
+        },
+      );
+      marker.bindPopup(buildFacilityPopupHtml(facility, isDark), {
+        maxWidth: 260,
+        className: 'bw-facility-popup',
+      });
+      marker.addTo(layer);
+    }
+  }, [facilities, showFacilities, isDark]);
 
   useEffect(() => {
     const layer = historyLayerRef.current;
@@ -90,7 +360,7 @@ export function CircleLeafletMap({
 
     if (latLngs.length >= 2) {
       L.polyline(latLngs, {
-        color: '#2563EB',
+        color: isDark ? '#60A5FA' : '#2563EB',
         weight: 4,
         opacity: 0.9,
       }).addTo(layer);
@@ -99,67 +369,141 @@ export function CircleLeafletMap({
     for (const pt of latLngs) {
       L.circleMarker(pt, {
         radius: 5,
-        fillColor: '#2563EB',
-        color: '#FFFFFF',
+        fillColor: isDark ? '#60A5FA' : '#2563EB',
+        color: isDark ? '#0F172A' : '#FFFFFF',
         weight: 1.5,
         fillOpacity: 1,
       }).addTo(layer);
     }
-  }, [historyMember, historyPoints]);
+  }, [historyMember, historyPoints, isDark]);
 
   useEffect(() => {
     const layer = memberLayerRef.current;
     if (!layer) return;
-    layer.clearLayers();
+
+    const activeIds = new Set<string>();
 
     for (const m of members) {
-      const lowBat = isMemberLowBattery(m);
-      const ringColor = m.isEmergency
-        ? '#DC2626'
-        : lowBat
-          ? '#D97706'
-          : '#0F172A';
-      const ringBg = m.isEmergency
-        ? '#DC2626'
-        : lowBat
-          ? '#D97706'
-          : '#FFFFFF';
-      const firstName = escapeHtml(m.name.trim().split(/\s+/)[0] || 'Anggota');
-      const initial = escapeHtml((m.name.trim()[0] || '?').toUpperCase());
-      const badgeBorder = lowBat ? '#D97706' : '#E2E8F0';
-      const badgeText = lowBat ? '#B45309' : '#0F172A';
+      activeIds.add(m.userId);
+      const signature = [
+        m.name,
+        m.batteryLevel ?? 'na',
+        m.isCharging ? '1' : '0',
+        m.isEmergency ? '1' : '0',
+        m.avatarPath ?? '',
+        m.avatarColorHex,
+        currentUserId,
+        isDark ? 'dark' : 'light',
+      ].join('|');
 
-      const avatarInner = m.avatarPath
-        ? `<img src="${escapeHtml(m.avatarPath)}" alt="${firstName}" style="width:36px;height:36px;border-radius:9999px;object-fit:cover;display:block;" />`
-        : `<div style="width:36px;height:36px;border-radius:9999px;background:${escapeHtml(m.avatarColorHex || '#0F172A')};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;">${initial}</div>`;
-
-      const pulseClass = m.isEmergency ? 'animate-pulse' : '';
-
-      const html = `
-        <div class="flex flex-col items-center cursor-pointer select-none ${pulseClass}" style="width:110px;">
-          <div style="padding:2px;border-radius:9999px;background:${ringBg};border:2px solid ${ringColor};box-shadow:0 2px 6px rgba(15,23,42,0.2);">
-            ${avatarInner}
-          </div>
-          <div style="margin-top:2px;padding:2px 6px;border-radius:6px;background:#fff;border:1px solid ${badgeBorder};font-size:10px;font-weight:700;color:${badgeText};white-space:nowrap;max-width:108px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 3px rgba(15,23,42,0.12);">
-            ${firstName} · ${m.batteryLevel}%
-          </div>
-        </div>
-      `;
-
-      const icon = L.divIcon({
-        html,
-        className: 'bw-member-marker-wrapper',
-        iconSize: [110, 72],
-        iconAnchor: [55, 36],
-      });
-
-      const marker = L.marker([m.latitude, m.longitude], { icon });
-      marker.on('click', () => {
-        onSelectMemberRef.current(m);
-      });
-      marker.addTo(layer);
+      const existing = markerInstancesRef.current.get(m.userId);
+      if (existing) {
+        existing.member = m;
+        const currentLatLng = existing.marker.getLatLng();
+        if (
+          currentLatLng.lat !== m.latitude ||
+          currentLatLng.lng !== m.longitude
+        ) {
+          existing.marker.setLatLng([m.latitude, m.longitude]);
+        }
+        if (existing.signature !== signature) {
+          existing.marker.setIcon(buildMemberDivIcon(m, currentUserId, isDark));
+          existing.signature = signature;
+        }
+      } else {
+        const icon = buildMemberDivIcon(m, currentUserId, isDark);
+        const marker = L.marker([m.latitude, m.longitude], {
+          icon,
+          zIndexOffset: 200,
+        });
+        marker.on('click', () => {
+          const entry = markerInstancesRef.current.get(m.userId);
+          if (entry) {
+            onSelectMemberRef.current(entry.member);
+          }
+        });
+        marker.addTo(layer);
+        markerInstancesRef.current.set(m.userId, {
+          marker,
+          signature,
+          member: m,
+        });
+      }
     }
-  }, [members]);
 
-  return <div ref={containerRef} className="w-full h-full" />;
-}
+    for (const [id, entry] of markerInstancesRef.current.entries()) {
+      if (!activeIds.has(id)) {
+        layer.removeLayer(entry.marker);
+        markerInstancesRef.current.delete(id);
+      }
+    }
+  }, [members, currentUserId, isDark]);
+
+  useEffect(() => {
+    const layer = sosBeaconLayerRef.current;
+    if (!layer) return;
+
+    const activeIds = new Set<string>();
+
+    for (const beacon of activeSosBeacons) {
+      activeIds.add(beacon.sosId);
+      const signature = [
+        beacon.medicalCard?.fullName ?? '',
+        beacon.medicalCard?.bloodType ?? '',
+        isDark ? 'dark' : 'light',
+      ].join('|');
+
+      const existing = sosMarkerInstancesRef.current.get(beacon.sosId);
+      if (existing) {
+        existing.beacon = beacon;
+        const currentLatLng = existing.marker.getLatLng();
+        if (
+          currentLatLng.lat !== beacon.latitude ||
+          currentLatLng.lng !== beacon.longitude
+        ) {
+          existing.marker.setLatLng([beacon.latitude, beacon.longitude]);
+        }
+        if (existing.signature !== signature) {
+          existing.marker.setIcon(buildSosBeaconDivIcon(beacon, isDark));
+          existing.signature = signature;
+        }
+      } else {
+        const icon = buildSosBeaconDivIcon(beacon, isDark);
+        const marker = L.marker([beacon.latitude, beacon.longitude], {
+          icon,
+          zIndexOffset: 400,
+          title: beacon.medicalCard?.fullName
+            ? `SOS Aktif: ${beacon.medicalCard.fullName}`
+            : 'SOS Aktif',
+        });
+        marker.on('click', () => {
+          const entry = sosMarkerInstancesRef.current.get(beacon.sosId);
+          if (entry) {
+            onSelectActiveSosRef.current?.(entry.beacon);
+          }
+        });
+        marker.addTo(layer);
+        sosMarkerInstancesRef.current.set(beacon.sosId, {
+          marker,
+          signature,
+          beacon,
+        });
+      }
+    }
+
+    for (const [id, entry] of sosMarkerInstancesRef.current.entries()) {
+      if (!activeIds.has(id)) {
+        layer.removeLayer(entry.marker);
+        sosMarkerInstancesRef.current.delete(id);
+      }
+    }
+  }, [activeSosBeacons, isDark]);
+
+  const darkClass = getMapTileContainerClass(isDark);
+  return (
+    <div
+      ref={containerRef}
+      className={`w-full h-full ${darkClass}`.trim()}
+    />
+  );
+});
