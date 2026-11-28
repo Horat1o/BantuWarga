@@ -1,6 +1,9 @@
-﻿import {
+﻿import { Capacitor } from '@capacitor/core';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
+import {
   GoogleAuthProvider,
   onAuthStateChanged,
+  signInWithCredential,
   signInWithPopup,
   signOut as firebaseSignOut,
   type User as FirebaseUser,
@@ -530,6 +533,18 @@ class AuthService {
       throw new Error(
         'Konfigurasi Firebase belum tersedia di environment aplikasi.',
       );
+    }
+
+    if (Capacitor.isNativePlatform()) {
+      const nativeResult = await FirebaseAuthentication.signInWithGoogle();
+      const idToken = nativeResult.credential?.idToken;
+      if (!idToken) {
+        throw new Error('Gagal mendapatkan ID token Google dari perangkat Android.');
+      }
+      const credential = GoogleAuthProvider.credential(idToken);
+      const userCredential = await signInWithCredential(auth, credential);
+      await this.handleFirebaseAuthStateChanged(userCredential.user);
+      return this.currentUserState;
     }
 
     const provider = new GoogleAuthProvider();
