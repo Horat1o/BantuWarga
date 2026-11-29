@@ -54,7 +54,13 @@ export function App() {
           hash: parsed.hash,
         });
         if (result.triggered) {
-          setPendingSosSource(SosTriggerSource.homescreenWidget);
+          // `source=fall` dikirim oleh layanan deteksi benturan native.
+          const sourceParam = parsed.searchParams.get('source');
+          setPendingSosSource(
+            sourceParam === 'fall'
+              ? SosTriggerSource.fallDetector
+              : SosTriggerSource.homescreenWidget,
+          );
         }
       } catch {
         // URL tidak valid: abaikan tanpa mengganggu aplikasi.

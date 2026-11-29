@@ -3,10 +3,12 @@ package id.bantuwarga.app.nativebridge;
 import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Log;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -42,6 +44,8 @@ import com.getcapacitor.annotation.PermissionCallback;
 )
 public class BantuWargaGuardPlugin extends Plugin {
 
+    private static final String TAG = "BantuWargaGuardPlugin";
+
     @Override
     public void load() {
         BantuWargaGuardService.setLocationCallback(location -> {
@@ -53,6 +57,83 @@ public class BantuWargaGuardPlugin extends Plugin {
             data.put("timestamp", location.getTime());
             notifyListeners("location", data);
         });
+
+        BantuWargaGuardService.setImpactCallback(timestampMs -> {
+            JSObject data = new JSObject();
+            data.put("timestamp", timestampMs);
+            notifyListeners("impact", data);
+        });
+    }
+
+    // ------------------------------------------------------------ benturan
+
+    /** Menyimpan preferensi deteksi benturan dan meneruskannya ke layanan. */
+    @PluginMethod
+    public void setFallDetection(PluginCall call) {
+        boolean enabled = call.getBoolean("enabled", true);
+        double sensitivity = call.getDouble("sensitivityG", 2.8);
+
+        Context context = getContext();
+        SharedPreferences preferences = context.getSharedPreferences(
+            BantuWargaGuardService.PREFS_NAME,
+            Context.MODE_PRIVATE
+        );
+        preferences
+            .edit()
+            .putBoolean(BantuWargaGuardService.KEY_FALL_ENABLED, enabled)
+            .putFloat(BantuWargaGuardService.KEY_FALL_SENSITIVITY, (float) sensitivity)
+            .apply();
+
+        if (BantuWargaGuardService.isRunning()) {
+            try {
+                Intent intent = new Intent(context, BantuWargaGuardService.class);
+                intent.setAction(BantuWargaGuardService.ACTION_UPDATE_FALL_SETTINGS);
+                intent.putExtra(BantuWargaGuardService.EXTRA_FALL_ENABLED, enabled);
+                intent.putExtra(
+                    BantuWargaGuardService.EXTRA_FALL_SENSITIVITY,
+                    (float) sensitivity
+                );
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent);
+                } else {
+                    context.startService(intent);
+                }
+            } catch (Exception exception) {
+                Log.w(TAG, "Gagal memperbarui pengaturan deteksi benturan di layanan", exception);
+            }
+        }
+
+        JSObject result = new JSObject();
+        result.put("enabled", enabled);
+        call.resolve(result);
+    }
+
+    /** Mengambil (sekali pakai) benturan yang terdeteksi saat aplikasi tertutup. */
+    @PluginMethod
+    public void consumePendingImpact(PluginCall call) {
+        Context context = getContext();
+        SharedPreferences preferences = context.getSharedPreferences(
+            BantuWargaGuardService.PREFS_NAME,
+            Context.MODE_PRIVATE
+        );
+        long stored = preferences.getLong(BantuWargaGuardService.KEY_PENDING_IMPACT_AT, 0L);
+
+        JSObject result = new JSObject();
+        if (stored <= 0L) {
+            result.put("detected", false);
+            result.put("ageMs", -1);
+            call.resolve(result);
+            return;
+        }
+
+        preferences
+            .edit()
+            .remove(BantuWargaGuardService.KEY_PENDING_IMPACT_AT)
+            .apply();
+
+        result.put("detected", true);
+        result.put("ageMs", Math.max(0L, System.currentTimeMillis() - stored));
+        call.resolve(result);
     }
 
     // ---------------------------------------------------------------- izin

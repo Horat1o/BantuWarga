@@ -1,11 +1,11 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 /**
- * Jembatan ke plugin native BantuWargaGuard (izin lokasi, optimasi baterai, dan
- * layanan lokasi latar belakang).
+ * Jembatan ke plugin native BantuWargaGuard (khusus Android).
  *
- * Plugin ini hanya ada di build Android. Di web semua pemanggilan akan
- * ditolak oleh Capacitor, jadi setiap pemakaian wajib lewat `isAvailable()`.
+ * Di iOS dan web plugin ini tidak terdaftar, jadi `isAvailable()` hanya true
+ * untuk Android. Semua fitur di iOS memakai jalur web + plugin Capacitor resmi
+ * (Haptics, LocalNotifications, App).
  */
 
 export interface NativeLocationUpdate {
@@ -30,6 +30,12 @@ export interface NativePermissionStatus {
   running: boolean;
 }
 
+export interface NativeImpactResult {
+  detected: boolean;
+  /** Usia kejadian dalam milidetik; -1 bila tidak ada. */
+  ageMs: number;
+}
+
 interface BantuWargaGuardPlugin {
   start(): Promise<BackgroundLocationStartResult>;
   stop(): Promise<void>;
@@ -40,9 +46,14 @@ interface BantuWargaGuardPlugin {
   requestIgnoreBatteryOptimizations(): Promise<{ requested: boolean }>;
   openBatteryOptimizationSettings(): Promise<void>;
   openAppSettings(): Promise<void>;
+  setFallDetection(options: {
+    enabled: boolean;
+    sensitivityG: number;
+  }): Promise<{ enabled: boolean }>;
+  consumePendingImpact(): Promise<NativeImpactResult>;
   addListener(
-    eventName: 'location',
-    listenerFunc: (data: NativeLocationUpdate) => void,
+    eventName: 'location' | 'impact',
+    listenerFunc: (data: NativeLocationUpdate | { timestamp: number }) => void,
   ): Promise<{ remove: () => Promise<void> }>;
 }
 
@@ -50,7 +61,8 @@ const nativePlugin = registerPlugin<BantuWargaGuardPlugin>('BantuWargaGuard');
 
 function isNativePlatform(): boolean {
   try {
-    return Capacitor.isNativePlatform();
+    // Plugin Guard hanya didaftarkan di MainActivity (Android).
+    return Capacitor.getPlatform() === 'android';
   } catch {
     return false;
   }
@@ -121,7 +133,37 @@ export const nativeBridge = {
     callback: (data: NativeLocationUpdate) => void,
   ): Promise<(() => void) | null> {
     if (!isNativePlatform()) return null;
-    const handle = await nativePlugin.addListener('location', callback);
+    const handle = await nativePlugin.addListener('location', (data) => {
+      callback(data as NativeLocationUpdate);
+    });
+    return () => {
+      void handle.remove();
+    };
+  },
+
+  /** Sinkronkan pengaturan deteksi benturan ke layanan latar belakang. */
+  async setFallDetection(options: {
+    enabled: boolean;
+    sensitivityG: number;
+  }): Promise<void> {
+    if (!isNativePlatform()) return;
+    await nativePlugin.setFallDetection(options);
+  },
+
+  /** Ambil benturan yang terjadi saat aplikasi tertutup (sekali pakai). */
+  async consumePendingImpact(): Promise<NativeImpactResult> {
+    if (!isNativePlatform()) return { detected: false, ageMs: -1 };
+    return nativePlugin.consumePendingImpact();
+  },
+
+  /** Dengarkan benturan yang terdeteksi saat aplikasi masih hidup. */
+  async addImpactListener(
+    callback: (timestampMs: number) => void,
+  ): Promise<(() => void) | null> {
+    if (!isNativePlatform()) return null;
+    const handle = await nativePlugin.addListener('impact', (data) => {
+      callback((data as { timestamp: number }).timestamp);
+    });
     return () => {
       void handle.remove();
     };

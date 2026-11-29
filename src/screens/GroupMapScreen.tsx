@@ -69,6 +69,7 @@ import { fallDetectionService } from '../services/fallDetectionService';
 import { circleService } from '../services/groupRealtimeService';
 import { locationTrackerService } from '../services/locationTrackerService';
 import { lockscreenWidgetService } from '../services/lockscreenWidgetService';
+import { nativeBridge } from '../services/nativeBridge';
 import { vibrate } from '../utils/sosFeedback';
 import {
   notificationService,
@@ -775,10 +776,74 @@ export function GroupMapScreen({
       enabled: userProfile.preferences.fallDetectionEnabled,
       sensitivityG: userProfile.preferences.fallSensitivityG,
     });
+
+    // Sinkronkan ke layanan native agar benturan tetap terdeteksi saat
+    // aplikasi ditutup (bukan hanya ketika WebView aktif).
+    void nativeBridge
+      .setFallDetection({
+        enabled: userProfile.preferences.fallDetectionEnabled,
+        sensitivityG: userProfile.preferences.fallSensitivityG,
+      })
+      .catch((error) => {
+        console.warn(
+          '[BantuWarga] Gagal menyinkronkan deteksi benturan native:',
+          error,
+        );
+      });
   }, [
     userProfile.preferences.fallDetectionEnabled,
     userProfile.preferences.fallSensitivityG,
   ]);
+
+  // Benturan yang terdeteksi saat aplikasi tertutup / di latar belakang.
+  useEffect(() => {
+    if (!nativeBridge.isAvailable()) return;
+
+    let cancelled = false;
+    let removeListener: (() => void) | null = null;
+
+    const handleImpact = () => {
+      if (cancelled) return;
+      vibrate('impact');
+      triggerSosCountdown(SosTriggerSource.fallDetector);
+    };
+
+    const consumePending = async () => {
+      try {
+        const pending = await nativeBridge.consumePendingImpact();
+        if (pending.detected && pending.ageMs >= 0 && pending.ageMs < 120_000) {
+          handleImpact();
+        }
+      } catch (error) {
+        console.warn('[BantuWarga] Gagal memeriksa benturan tertunda:', error);
+      }
+    };
+
+    void consumePending();
+    void nativeBridge
+      .addImpactListener(() => handleImpact())
+      .then((remove) => {
+        if (cancelled) {
+          remove?.();
+        } else {
+          removeListener = remove;
+        }
+      })
+      .catch((error) => {
+        console.warn('[BantuWarga] Gagal mendengarkan benturan native:', error);
+      });
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') void consumePending();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      cancelled = true;
+      removeListener?.();
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [triggerSosCountdown]);
 
   useEffect(() => {
     const unsubBattery = batteryStatusService.subscribe((battery) => {
