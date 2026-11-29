@@ -72,9 +72,13 @@
 	<string>Agar lokasi Anda tetap terpantau Circle walau layar HP mati atau aplikasi tidak sedang dibuka.</string>
 	<key>NSLocationAlwaysUsageDescription</key>
 	<string>Agar lokasi Anda tetap terpantau Circle walau layar HP mati atau aplikasi tidak sedang dibuka.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>BantuWarga memakai sensor gerak untuk mendeteksi benturan keras dan memulai hitung mundur SOS otomatis.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
+		<string>fetch</string>
+		<string>remote-notification</string>
 	</array>
 	<key>CFBundleURLTypes</key>
 	<array>

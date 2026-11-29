@@ -1,15 +1,62 @@
 import UIKit
 import Capacitor
+import UserNotifications
 
 @UIApplicationMain
-class AppDelegate: UIResponder, UIApplicationDelegate {
+class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
 
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // Notifikasi lokal deteksi benturan memakai delegate ini agar ketukan
+        // notifikasi diteruskan ke Capacitor sebagai deep link SOS.
+        UNUserNotificationCenter.current().delegate = self
         return true
     }
+
+    // MARK: - Deep link (bantuwarga://)
+
+    func application(_ app: UIApplication,
+                     open url: URL,
+                     options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+        if url.scheme?.lowercased() == "bantuwarga" {
+            return ApplicationDelegateProxy.shared.application(app, open: url, options: options)
+        }
+        return false
+    }
+
+    // MARK: - UNUserNotificationCenterDelegate
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        if #available(iOS 14.0, *) {
+            completionHandler([.banner, .list, .sound])
+        } else {
+            completionHandler([.alert, .sound])
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let userInfo = response.notification.request.content.userInfo
+        let rawUrl = (userInfo["url"] as? String)
+            ?? "bantuwarga://open/?sos=1&source=fall"
+
+        DispatchQueue.main.async {
+            if let url = URL(string: rawUrl), url.scheme?.lowercased() == "bantuwarga" {
+                _ = ApplicationDelegateProxy.shared.application(
+                    UIApplication.shared,
+                    open: url,
+                    options: [:]
+                )
+            }
+            completionHandler()
+        }
+    }
+
+    // MARK: - Lifecycle
 
     func applicationWillResignActive(_ application: UIApplication) {
         // Sent when the application is about to move from active to inactive state. This can occur for certain types of temporary interruptions (such as an incoming phone call or SMS message) or when the user quits the application and it begins the transition to the background state.
