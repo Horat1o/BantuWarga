@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
+import { App as CapacitorApp } from '@capacitor/app';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { useTheme } from './hooks/useTheme';
-import type { SosTriggerSource } from './models/emergencyIncident';
+import { SosTriggerSource } from './models/emergencyIncident';
 import type { UserProfile } from './models/userProfile';
 import { AuthVerificationScreen } from './screens/AuthVerificationScreen';
 import { GroupMapScreen } from './screens/GroupMapScreen';
 import { authService } from './services/authService';
 import { lockscreenWidgetService } from './services/lockscreenWidgetService';
+import { extractAndCleanSosDeepLink } from './utils/sosBeaconHelpers';
 
 export function App() {
   useTheme();
@@ -33,6 +35,51 @@ export function App() {
     return () => {
       unsub();
       lockscreenWidgetService.dispose();
+    };
+  }, []);
+
+  // Deep link dari widget SOS Android (bantuwarga://open/?sos=1).
+  // Ditangani di sini supaya alur hitung mundur tetap memakai satu sumber
+  // konstanta (SOS_COUNTDOWN_SECONDS) melalui GroupMapScreen.
+  useEffect(() => {
+    let disposed = false;
+    let removeListener: (() => void) | null = null;
+
+    const handleUrl = (rawUrl: string) => {
+      try {
+        const parsed = new URL(rawUrl);
+        const result = extractAndCleanSosDeepLink({
+          pathname: parsed.pathname,
+          search: parsed.search,
+          hash: parsed.hash,
+        });
+        if (result.triggered) {
+          setPendingSosSource(SosTriggerSource.homescreenWidget);
+        }
+      } catch {
+        // URL tidak valid: abaikan tanpa mengganggu aplikasi.
+      }
+    };
+
+    void CapacitorApp.getLaunchUrl()
+      .then((launch) => {
+        if (!disposed && launch?.url) handleUrl(launch.url);
+      })
+      .catch(() => {});
+
+    void CapacitorApp.addListener('appUrlOpen', (event) => {
+      if (!disposed) handleUrl(event.url);
+    })
+      .then((handle) => {
+        removeListener = () => {
+          void handle.remove();
+        };
+      })
+      .catch(() => {});
+
+    return () => {
+      disposed = true;
+      removeListener?.();
     };
   }, []);
 

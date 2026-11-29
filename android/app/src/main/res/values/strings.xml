@@ -4,4 +4,8 @@
     <string name="title_activity_main">BantuWarga</string>
     <string name="package_name">id.bantuwarga.app</string>
     <string name="custom_url_scheme">id.bantuwarga.app</string>
+    <string name="widget_sos_label">SOS BantuWarga</string>
+    <string name="widget_sos_description">Tombol SOS darurat BantuWarga di layar utama</string>
+    <string name="widget_sos_title">SOS</string>
+    <string name="widget_sos_subtitle">PICU DARURAT</string>
 </resources>
