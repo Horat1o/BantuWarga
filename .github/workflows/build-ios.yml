@@ -16,7 +16,9 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          # Capacitor 8 CLI menolak Node < 22 ("The Capacitor CLI requires
+          # NodeJS >=22.0.0"), jadi runner memakai Node 22 seperti build APK.
+          node-version: '22'
 
       - name: Install dependencies & Build Web
         env:
