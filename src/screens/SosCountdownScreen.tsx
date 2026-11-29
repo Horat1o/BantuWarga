@@ -15,6 +15,7 @@ import { authService } from '../services/authService';
 import { ExternalActionService } from '../services/externalActionService';
 import { circleService } from '../services/groupRealtimeService';
 import { lockscreenWidgetService } from '../services/lockscreenWidgetService';
+import { vibrate } from '../utils/sosFeedback';
 import { SOS_COUNTDOWN_SECONDS } from '../utils/sosTiming';
 
 interface SosCountdownScreenProps {
@@ -71,11 +72,7 @@ export function SosCountdownScreen({
   useEffect(() => {
     if (activeIncident) return;
 
-    try {
-      navigator.vibrate?.(180);
-    } catch {
-      // Abaikan jika browser tidak mendukung Vibration API.
-    }
+    vibrate('confirm');
 
     const reduceMotion =
       typeof window !== 'undefined' &&
@@ -90,11 +87,7 @@ export function SosCountdownScreen({
     }, 500);
 
     const countdownId = window.setInterval(() => {
-      try {
-        navigator.vibrate?.(120);
-      } catch {
-        // Abaikan jika tidak didukung.
-      }
+      vibrate('tick');
       setSecondsLeft((prev) => {
         if (prev <= 1) {
           window.clearInterval(countdownId);
@@ -191,7 +184,7 @@ export function SosCountdownScreen({
     const redBg = isRedStrobePhase;
     return (
       <div
-        className={`fixed inset-0 z-50 overflow-y-auto px-4 py-5 transition-colors duration-150 ${
+        className={`bw-lock-x fixed inset-0 z-50 overflow-y-auto overflow-x-hidden px-4 py-5 transition-colors duration-150 ${
           redBg ? 'bg-red-600' : 'bg-white dark:bg-slate-950'
         }`}
       >
@@ -275,7 +268,7 @@ export function SosCountdownScreen({
   });
 
   return (
-    <div className="fixed inset-0 z-50 bg-white dark:bg-slate-950 flex flex-col">
+    <div className="bw-lock-x fixed inset-0 z-50 bg-white dark:bg-slate-950 flex flex-col">
       <header className="bg-red-600 text-white px-5 py-4 flex items-center justify-between shadow-xs">
         <h2 className="text-lg font-bold tracking-tight">SOS DARURAT AKTIF</h2>
         <button
@@ -287,7 +280,7 @@ export function SosCountdownScreen({
         </button>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-5">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden p-5">
         <div className="max-w-lg mx-auto space-y-4">
           {autoCalled110 && (
             <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 flex items-center gap-2.5 text-amber-900 dark:text-amber-200">

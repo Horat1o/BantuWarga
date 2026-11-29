@@ -6,6 +6,7 @@ import {
 } from '../models/emergencyIncident';
 import type { MedicalId } from '../models/medicalId';
 import { stripSelfSuffix } from './circleHelpers';
+import { vibrate } from './sosFeedback';
 import {
   calculateHaversineMeters,
   clampLatLng,
@@ -217,16 +218,7 @@ export function triggerEmergencyAlertFeedback(params?: {
   victimName?: string;
   distanceMeters?: number;
 }): void {
-  try {
-    if (
-      typeof navigator !== 'undefined' &&
-      typeof navigator.vibrate === 'function'
-    ) {
-      navigator.vibrate([260, 120, 260, 120, 360]);
-    }
-  } catch {
-    // Abaikan jika browser memblokir Vibration API.
-  }
+  vibrate('alert');
 
   if (!params?.muted) {
     try {

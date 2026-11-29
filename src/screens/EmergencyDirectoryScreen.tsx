@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import {
   Ambulance,
   Flame,
@@ -18,8 +18,14 @@ import {
 } from '../models/bandungEmergencyContact';
 import { isIncidentActive, type EmergencyIncident } from '../models/emergencyIncident';
 import type { UserProfile } from '../models/userProfile';
+import { usePressAndHold } from '../hooks/usePressAndHold';
+import { vibrate } from '../utils/sosFeedback';
+import {
+  SOS_COUNTDOWN_SECONDS,
+  SOS_HOLD_MS,
+  SOS_HOLD_SECONDS,
+} from '../utils/sosTiming';
 import { ExternalActionService } from '../services/externalActionService';
-import { SOS_COUNTDOWN_SECONDS } from '../utils/sosTiming';
 
 interface EmergencyDirectoryScreenProps {
   userProfile: UserProfile;
@@ -76,6 +82,14 @@ const CATEGORY_TILES: CategoryTileMeta[] = [
   },
 ];
 
+/** Radius cincin progres di dalam SVG 176x176 (lihat viewBox pada tombol SOS). */
+const HOLD_RING_RADIUS = 82;
+const HOLD_RING_LENGTH = 2 * Math.PI * HOLD_RING_RADIUS;
+const HOLD_RING_STYLE = {
+  '--bw-hold-ring-length': `${HOLD_RING_LENGTH}px`,
+  '--bw-hold-duration': `${SOS_HOLD_MS}ms`,
+} as CSSProperties;
+
 export function EmergencyDirectoryScreen({
   userProfile,
   activeIncident,
@@ -88,15 +102,28 @@ export function EmergencyDirectoryScreen({
     null,
   );
 
+  const isSosActive = isIncidentActive(activeIncident);
+
+  // Dipakai oleh dua jalur: gestur tahan 3 detik dan tap singkat.
+  const triggerSos = () => {
+    vibrate('confirm');
+    onTriggerOneTapSos();
+  };
+
+  const sosHold = usePressAndHold({
+    holdMs: SOS_HOLD_MS,
+    onPressStart: () => vibrate('tap'),
+    onHoldComplete: triggerSos,
+    onTap: triggerSos,
+  });
+
   const contacts = BANDUNG_EMERGENCY_CONTACTS.filter((c) => {
     if (selectedCategory === null) return true;
     return c.category === selectedCategory;
   });
 
-  const isSosActive = isIncidentActive(activeIncident);
-
   return (
-    <div className="h-full overflow-y-auto bg-slate-50 dark:bg-slate-950 px-4 pt-4 pb-8 transition-colors">
+    <div className="bw-lock-x h-full overflow-y-auto overflow-x-hidden bg-slate-50 dark:bg-slate-950 px-4 pt-4 pb-8 transition-colors">
       <div className="max-w-2xl mx-auto space-y-4">
         {/* Pusat Darurat SOS — Tombol Bulat Besar */}
         <div className="p-6 bg-white dark:bg-slate-900 rounded-2xl border border-red-200 dark:border-red-900/60 flex flex-col items-center text-center">
@@ -118,31 +145,70 @@ export function EmergencyDirectoryScreen({
               aria-hidden="true"
               className="absolute w-48 h-48 rounded-full border-4 border-red-200 dark:border-red-900/70"
             />
-            <button
-              type="button"
-              onClick={onTriggerOneTapSos}
-              aria-label={
-                isSosActive
-                  ? 'Buka Panel SOS Aktif'
-                  : `Picu SOS Countdown ${SOS_COUNTDOWN_SECONDS} Detik`
-              }
-              className="relative w-44 h-44 rounded-full bg-red-600 hover:bg-red-700 active:scale-95 text-white shadow-xl shadow-red-600/30 flex flex-col items-center justify-center cursor-pointer transition-all"
-            >
-              <span className="text-5xl font-black tracking-wider leading-none">
-                SOS
-              </span>
-              <span className="mt-2 text-[11px] font-bold uppercase tracking-widest text-red-100">
-                {isSosActive
-                  ? 'PANEL AKTIF'
-                  : `TAP · ${SOS_COUNTDOWN_SECONDS} DETIK`}
-              </span>
-            </button>
+
+            <div className="relative w-44 h-44">
+              {/* Cincin progres gestur tahan (digerakkan animasi CSS) */}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 176 176"
+                className="absolute inset-0 -rotate-90 pointer-events-none"
+                style={HOLD_RING_STYLE}
+              >
+                <circle
+                  cx="88"
+                  cy="88"
+                  r={HOLD_RING_RADIUS}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="5"
+                  className="text-red-300/60 dark:text-red-900/70"
+                />
+                <circle
+                  cx="88"
+                  cy="88"
+                  r={HOLD_RING_RADIUS}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  className={`text-white bw-hold-ring ${
+                    sosHold.isHolding ? 'bw-hold-ring-active' : ''
+                  }`}
+                />
+              </svg>
+
+              <button
+                type="button"
+                onPointerDown={sosHold.onPointerDown}
+                onPointerMove={sosHold.onPointerMove}
+                onPointerUp={sosHold.onPointerUp}
+                onPointerCancel={sosHold.onPointerCancel}
+                onPointerLeave={sosHold.onPointerLeave}
+                onClick={sosHold.onClick}
+                onContextMenu={(event) => event.preventDefault()}
+                aria-label={
+                  isSosActive
+                    ? 'Buka Panel SOS Aktif'
+                    : `Tahan ${SOS_HOLD_SECONDS} detik atau ketuk sekali untuk memicu SOS`
+                }
+                className="relative w-44 h-44 rounded-full bg-red-600 hover:bg-red-700 active:scale-95 text-white shadow-xl shadow-red-600/30 flex flex-col items-center justify-center cursor-pointer transition-all select-none touch-none"
+              >
+                <span className="text-5xl font-black tracking-wider leading-none">
+                  SOS
+                </span>
+                <span className="mt-2 text-[11px] font-bold uppercase tracking-widest text-red-100">
+                  {isSosActive
+                    ? 'PANEL AKTIF'
+                    : `TAHAN ${SOS_HOLD_SECONDS} DTK`}
+                </span>
+              </button>
+            </div>
           </div>
 
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {isSosActive
               ? 'Status darurat sedang aktif. Ketuk tombol SOS untuk melihat panel insiden.'
-              : `Ketuk tombol bulat SOS untuk memulai hitung mundur darurat ${SOS_COUNTDOWN_SECONDS} detik.`}
+              : `Tahan tombol SOS ${SOS_HOLD_SECONDS} detik (atau ketuk sekali) untuk memulai hitung mundur darurat ${SOS_COUNTDOWN_SECONDS} detik.`}
           </p>
         </div>
 

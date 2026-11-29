@@ -10,6 +10,49 @@
     margin: 0;
     padding: 0;
   }
+
+  /* Cegah halaman bergeser ke kiri/kanan (rubber-band WebView Android). */
+  html,
+  body {
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+  }
+}
+
+/*
+ * Kunci pan horizontal untuk layar darurat (SOS).
+ *
+ * `overflow-y-auto` saja membuat sumbu X ikut menjadi `auto` menurut spesifikasi
+ * CSS, sehingga konten yang lebih lebar bisa digeser ke samping. Kelas ini
+ * memaksa sumbu X tersembunyi dan hanya mengizinkan pan vertikal.
+ */
+.bw-lock-x {
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
+/* Cincin progres gestur "tahan untuk picu SOS" (animasi CSS, bukan state React). */
+@keyframes bw-hold-progress {
+  from {
+    stroke-dashoffset: var(--bw-hold-ring-length);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.bw-hold-ring {
+  stroke-dasharray: var(--bw-hold-ring-length);
+  stroke-dashoffset: var(--bw-hold-ring-length);
+  opacity: 0;
+  transition: opacity 120ms linear;
+}
+
+.bw-hold-ring-active {
+  opacity: 1;
+  animation: bw-hold-progress var(--bw-hold-duration) linear forwards;
 }
 
 .leaflet-container {
