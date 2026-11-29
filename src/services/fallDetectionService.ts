@@ -6,8 +6,12 @@ import {
   classifyImpactLevel,
   type ImpactLevel,
 } from '../utils/impactHelpers';
+import { vibrate } from '../utils/sosFeedback';
 
 const MOTION_THROTTLE_MS = 120;
+
+/** Jeda minimum antar getaran peringatan benturan sedang (milidetik). */
+const SOFT_IMPACT_WARN_COOLDOWN_MS = 4000;
 
 interface DeviceMotionPermissionStatic {
   requestPermission?: () => Promise<'granted' | 'denied'>;
@@ -16,6 +20,7 @@ interface DeviceMotionPermissionStatic {
 export class FallDetectionService {
   private motionHandler: ((event: DeviceMotionEvent) => void) | null = null;
   private lastTriggerAtMs: number | null = null;
+  private lastSoftWarnAtMs: number | null = null;
   private lastSampleAtMs = 0;
   private sensitivityG = 2.8;
   private enabled = true;
@@ -69,6 +74,17 @@ export class FallDetectionService {
         onImpactSample?.(level);
       }
 
+      // Getaran peringatan untuk benturan sedang, dengan cooldown agar tidak
+      // bergetar terus-menerus selama guncangan berlangsung.
+      if (
+        level === 'sedang' &&
+        (this.lastSoftWarnAtMs === null ||
+          now - this.lastSoftWarnAtMs >= SOFT_IMPACT_WARN_COOLDOWN_MS)
+      ) {
+        this.lastSoftWarnAtMs = now;
+        vibrate('warn');
+      }
+
       if (
         level === 'keras' &&
         shouldTriggerFallImpact({
@@ -79,6 +95,8 @@ export class FallDetectionService {
         })
       ) {
         this.lastTriggerAtMs = now;
+        // Getaran pola benturan keras, lalu eskalasi ke hitung mundur SOS.
+        vibrate('impact');
         onImpactDetected(level);
       }
     };
