@@ -9,6 +9,7 @@ import {
   Siren,
 } from 'lucide-react';
 import { EmergencyFacilitiesPanel } from '../components/EmergencyFacilitiesPanel';
+import { SosTriCall } from '../components/SosTriCall';
 import { WhatsappSosSenderPanel } from '../components/WhatsappSosSenderPanel';
 import {
   BANDUNG_EMERGENCY_CONTACTS,
@@ -145,25 +146,8 @@ export function EmergencyDirectoryScreen({
           </p>
         </div>
 
-        {/* Panggilan Polisi Darurat 110 */}
-        <div className="p-4 rounded-[14px] bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-between gap-3 border border-slate-800 dark:border-slate-700">
-          <div>
-            <h3 className="text-base font-extrabold">
-              Panggilan Polisi Darurat 110
-            </h3>
-            <p className="mt-1 text-xs text-white/75">
-              Tersambung ke layanan darurat 24 jam terdekat.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => ExternalActionService.callNumber('110')}
-            className="px-4 py-2.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-sm font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-          >
-            <Phone className="w-4 h-4" />
-            110
-          </button>
-        </div>
+        {/* Panggilan Darurat Langsung: Polisi 110, Ambulans 119, Damkar 113 */}
+        <SosTriCall />
 
         {/* Menu Cepat Kirim SOS ke WhatsApp Darurat (Maks. 7 Kontak) */}
         <WhatsappSosSenderPanel
