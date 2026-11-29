@@ -255,6 +255,9 @@ export const CircleLeafletMap = memo(function CircleLeafletMap({
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const facilityLayerRef = useRef<L.LayerGroup | null>(null);
+  const facilityMarkerRef = useRef<
+    Map<string, { marker: L.Marker; signature: string }>
+  >(new Map());
   const memberLayerRef = useRef<L.LayerGroup | null>(null);
   const sosBeaconLayerRef = useRef<L.LayerGroup | null>(null);
   const markerInstancesRef = useRef<
@@ -301,9 +304,11 @@ export const CircleLeafletMap = memo(function CircleLeafletMap({
 
     const markerMap = markerInstancesRef.current;
     const sosMarkerMap = sosMarkerInstancesRef.current;
+    const facilityMap = facilityMarkerRef.current;
     return () => {
       markerMap.clear();
       sosMarkerMap.clear();
+      facilityMap.clear();
       map.remove();
       mapRef.current = null;
       tileLayerRef.current = null;
@@ -324,25 +329,76 @@ export const CircleLeafletMap = memo(function CircleLeafletMap({
   useEffect(() => {
     const layer = facilityLayerRef.current;
     if (!layer) return;
-    layer.clearLayers();
 
-    if (!showFacilities || facilities.length === 0) return;
+    const store = facilityMarkerRef.current;
+
+    if (!showFacilities || facilities.length === 0) {
+      for (const entry of store.values()) {
+        layer.removeLayer(entry.marker);
+      }
+      store.clear();
+      return;
+    }
+
+    const activeIds = new Set<string>();
 
     for (const facility of facilities) {
-      const icon = buildFacilityDivIcon(facility, isDark);
-      const marker = L.marker(
-        [facility.koordinat.lat, facility.koordinat.lng],
-        {
-          icon,
-          zIndexOffset: -100,
-          title: facility.nama,
-        },
-      );
-      marker.bindPopup(buildFacilityPopupHtml(facility, isDark), {
-        maxWidth: 260,
-        className: 'bw-facility-popup',
-      });
-      marker.addTo(layer);
+      activeIds.add(facility.id);
+      // Jarak dibulatkan per 100 m supaya popup hanya dibangun ulang ketika
+      // posisi berubah cukup jauh, bukan pada setiap pembaruan GPS.
+      const distanceBucket = Math.round(facility.distanceMeters / 100);
+      const signature = [
+        facility.nama,
+        facility.kategori,
+        facility.alamat,
+        facility.telepon,
+        isDark ? 'dark' : 'light',
+        distanceBucket,
+      ].join('|');
+
+      const existing = store.get(facility.id);
+      if (existing) {
+        const currentLatLng = existing.marker.getLatLng();
+        if (
+          currentLatLng.lat !== facility.koordinat.lat ||
+          currentLatLng.lng !== facility.koordinat.lng
+        ) {
+          existing.marker.setLatLng([
+            facility.koordinat.lat,
+            facility.koordinat.lng,
+          ]);
+        }
+        if (existing.signature !== signature) {
+          existing.marker.setIcon(buildFacilityDivIcon(facility, isDark));
+          existing.marker.setPopupContent(
+            buildFacilityPopupHtml(facility, isDark),
+          );
+          existing.signature = signature;
+        }
+      } else {
+        const icon = buildFacilityDivIcon(facility, isDark);
+        const marker = L.marker(
+          [facility.koordinat.lat, facility.koordinat.lng],
+          {
+            icon,
+            zIndexOffset: -100,
+            title: facility.nama,
+          },
+        );
+        marker.bindPopup(buildFacilityPopupHtml(facility, isDark), {
+          maxWidth: 260,
+          className: 'bw-facility-popup',
+        });
+        marker.addTo(layer);
+        store.set(facility.id, { marker, signature });
+      }
+    }
+
+    for (const [id, entry] of store) {
+      if (!activeIds.has(id)) {
+        layer.removeLayer(entry.marker);
+        store.delete(id);
+      }
     }
   }, [facilities, showFacilities, isDark]);
 

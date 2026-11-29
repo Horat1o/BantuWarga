@@ -68,6 +68,7 @@ import {
   computeFacilityDistances,
 } from '../utils/facilityHelpers';
 import type { ClassifiedGeolocationError } from '../utils/firebaseHelpers';
+import { calculateHaversineMeters } from '../utils/firebaseHelpers';
 import {
   computeBeaconsWithDistance,
   findNearbyActiveSosBeacons,
@@ -96,6 +97,10 @@ const SHEET_FULL_RATIO = 0.88;
 const SHEET_MAX_TOP_GAP_PX = 72;
 /** Ambang gerak (piksel) sebelum sentuhan dianggap drag, bukan tap. */
 const SHEET_DRAG_THRESHOLD_PX = 4;
+/** Jarak minimum (meter) sebelum update GPS dianggap perlu me-render ulang. */
+const TELEMETRY_MIN_MOVE_METERS = 5;
+/** Selang minimum (milidetik) antar render saat perangkat relatif diam. */
+const TELEMETRY_MIN_INTERVAL_MS = 2000;
 
 function formatClockHHMM(iso: string): string {
   const d = new Date(iso);
@@ -158,6 +163,7 @@ export function GroupMapScreen({
   } | null>(null);
   const hasCenteredOnUserRef = useRef(false);
   const permissionGrantedRef = useRef(false);
+  const lastTelemetryRef = useRef({ lat: 0, lng: 0, at: 0 });
 
   const [gpsError, setGpsError] = useState<ClassifiedGeolocationError | null>(
     null,
@@ -386,6 +392,34 @@ export function GroupMapScreen({
       onTelemetryChanged: (snapshot) => {
         const latestUser = authService.currentUser ?? userProfileRef.current;
         const pos = snapshot.position;
+
+        // Throttle: GPS sering mengirim update ~1 Hz. Saat perangkat relatif
+        // diam, jangan render ulang seluruh layar setiap detik. Saat status
+        // darurat aktif, semua update tetap diteruskan.
+        const nowMs = Date.now();
+        const last = lastTelemetryRef.current;
+        const emergencyActive = isIncidentActive(circleService.currentIncident);
+        if (!emergencyActive && last.at > 0) {
+          const elapsedMs = nowMs - last.at;
+          const movedMeters = calculateHaversineMeters(
+            last.lat,
+            last.lng,
+            pos.latitude,
+            pos.longitude,
+          );
+          if (
+            elapsedMs < TELEMETRY_MIN_INTERVAL_MS &&
+            movedMeters < TELEMETRY_MIN_MOVE_METERS
+          ) {
+            return;
+          }
+        }
+        lastTelemetryRef.current = {
+          lat: pos.latitude,
+          lng: pos.longitude,
+          at: nowMs,
+        };
+
         setCurrentLat(pos.latitude);
         setCurrentLng(pos.longitude);
         setGpsError(null);

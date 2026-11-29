@@ -144,6 +144,11 @@
 .bw-map-dark .leaflet-tile-pane {
   filter: invert(100%) hue-rotate(180deg) brightness(88%) contrast(90%)
     saturate(80%);
+  /* Dorong tile pane ke layer komposit sendiri agar filter tidak memicu
+     repaint area peta setiap frame di WebView Android. */
+  will-change: filter;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 .bw-member-marker-wrapper,
