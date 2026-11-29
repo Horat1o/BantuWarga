@@ -3,6 +3,7 @@ import {
   type ClassifiedGeolocationError,
 } from '../utils/firebaseHelpers';
 import { batteryStatusService } from './batteryStatusService';
+import { nativeBridge, type NativeLocationUpdate } from './nativeBridge';
 
 export interface DevicePosition {
   latitude: number;
@@ -21,10 +22,26 @@ export type GeolocationResult =
   | { ok: true; position: DevicePosition }
   | { ok: false; error: ClassifiedGeolocationError };
 
+interface TrackingParams {
+  isEmergency: boolean;
+  onTelemetryChanged: (snapshot: DeviceTelemetrySnapshot) => void;
+  onError?: (error: ClassifiedGeolocationError) => void;
+}
+
+/**
+ * Pelacakan lokasi perangkat.
+ *
+ * Di Android, pemantauan dilakukan oleh layanan latar belakang native
+ * (Foreground Service) sehingga posisi tetap terkirim saat layar mati atau
+ * aplikasi di latar belakang. Di web, fallback memakai Geolocation API biasa.
+ */
 export class LocationTrackerService {
   private watchId: number | null = null;
   private isRunning = false;
   private lastEmergency: boolean | null = null;
+  private nativeRemoveListener: (() => void) | null = null;
+  private nativeRunning = false;
+  private backgroundPermissionGranted = false;
 
   async getPermissionState(): Promise<'granted' | 'prompt' | 'denied' | 'unsupported'> {
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
@@ -56,6 +73,16 @@ export class LocationTrackerService {
       level: snapshot.level,
       isCharging: snapshot.isCharging,
     };
+  }
+
+  /** True bila layanan lokasi latar belakang native sedang aktif. */
+  get isBackgroundTrackingActive(): boolean {
+    return this.nativeRunning;
+  }
+
+  /** True bila pengguna memberi izin lokasi "sepanjang waktu". */
+  get hasBackgroundPermission(): boolean {
+    return this.backgroundPermissionGranted;
   }
 
   async getCurrentPositionWithResult(): Promise<GeolocationResult> {
@@ -104,23 +131,80 @@ export class LocationTrackerService {
     return res.ok ? res.position : null;
   }
 
-  async startTracking(params: {
-    isEmergency: boolean;
-    onTelemetryChanged: (snapshot: DeviceTelemetrySnapshot) => void;
-    onError?: (error: ClassifiedGeolocationError) => void;
-  }): Promise<void> {
+  async startTracking(params: TrackingParams): Promise<void> {
     if (this.isRunning && this.lastEmergency === params.isEmergency) {
       return;
     }
 
     this.stopTracking();
 
+    if (nativeBridge.isAvailable()) {
+      const started = await this.startNativeTracking(params);
+      if (started) return;
+      // Gagal memakai layanan native: jatuh ke pelacakan browser.
+    }
+
+    this.startWebTracking(params);
+  }
+
+  /** Pelacakan lewat Foreground Service Android (tahan layar mati). */
+  private async startNativeTracking(params: TrackingParams): Promise<boolean> {
+    try {
+      const result = await nativeBridge.startBackgroundLocation();
+      if (!result.started) {
+        return false;
+      }
+      this.backgroundPermissionGranted = Boolean(result.backgroundPermission);
+
+      const remove = await nativeBridge.addLocationListener((update) => {
+        if (!this.isRunning && !this.nativeRunning) return;
+        void this.handleNativeUpdate(update, params);
+      });
+      this.nativeRemoveListener = remove;
+      this.nativeRunning = true;
+      this.isRunning = true;
+      this.lastEmergency = params.isEmergency;
+
+      if (!this.backgroundPermissionGranted) {
+        console.warn(
+          '[BantuWarga] Izin lokasi "sepanjang waktu" belum aktif; pembaruan lokasi hanya berjalan saat aplikasi dipakai.',
+        );
+      }
+      return true;
+    } catch (error) {
+      console.warn(
+        '[BantuWarga] Layanan lokasi latar belakang gagal dimulai, memakai pelacakan biasa:',
+        error,
+      );
+      return false;
+    }
+  }
+
+  private async handleNativeUpdate(
+    update: NativeLocationUpdate,
+    params: TrackingParams,
+  ): Promise<void> {
+    const battery = await this.readBatteryStatus();
+    params.onTelemetryChanged({
+      position: {
+        latitude: update.latitude,
+        longitude: update.longitude,
+        accuracy: update.accuracy ?? 10,
+        speed: update.speed ?? 0,
+      },
+      batteryLevel: battery.level,
+      isCharging: battery.isCharging,
+    });
+  }
+
+  /** Fallback web: `navigator.geolocation.watchPosition`. */
+  private startWebTracking(params: TrackingParams): void {
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
       params.onError?.({
         kind: 'unsupported',
         title: 'Browser tidak mendukung GPS',
         message:
-          'Perangkat atau browser ini tidak mendukung Geolocation API.',
+          'Perangkat atau browser ini tidak menyediakan fitur Geolocation API.',
       });
       return;
     }
@@ -154,9 +238,36 @@ export class LocationTrackerService {
     );
   }
 
-  stopTracking(): void {
+  /**
+   * Hentikan pelacakan.
+   *
+   * @param options.keepNativeRunning biarkan Foreground Service tetap hidup
+   *   (dipakai saat pengguna mengaktifkan berbagi lokasi 24/7, agar posisi
+   *   tetap terkirim walau aplikasi ditutup).
+   */
+  stopTracking(options?: { keepNativeRunning?: boolean }): void {
+    const keepNativeRunning = options?.keepNativeRunning ?? false;
+
     this.isRunning = false;
     this.lastEmergency = null;
+
+    if (this.nativeRemoveListener) {
+      this.nativeRemoveListener();
+      this.nativeRemoveListener = null;
+    }
+
+    if (this.nativeRunning) {
+      this.nativeRunning = false;
+      if (!keepNativeRunning) {
+        void nativeBridge.stopBackgroundLocation().catch((error) => {
+          console.warn(
+            '[BantuWarga] Gagal menghentikan layanan lokasi latar belakang:',
+            error,
+          );
+        });
+      }
+    }
+
     if (
       this.watchId !== null &&
       typeof navigator !== 'undefined' &&

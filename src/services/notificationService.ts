@@ -40,7 +40,7 @@ export interface AppNotificationParams {
   extra?: Record<string, unknown>;
 }
 
-const CHANNEL_ID = 'bantuwarga-alerts';
+const CHANNEL_ID = 'bantuwarga-alerts-v2';
 const NOTIFICATION_GROUP = 'bantuwarga-alerts';
 const DEFAULT_DEDUPE_WINDOW_MS = 60_000;
 
@@ -54,6 +54,9 @@ const ALERT_CHANNEL: Channel = {
   vibration: true,
   lights: true,
   lightColor: '#DC2626',
+  // Suara kustom dari res/raw/bantuwarga_alert.wav. Channel lama tanpa suara
+  // tidak bisa diubah lagi oleh Android, karena itu id channel dinaikkan.
+  sound: 'bantuwarga_alert',
 };
 
 /** Ubah kunci dedup menjadi id numerik stabil untuk notifikasi native. */
@@ -121,6 +124,13 @@ export class NotificationService {
     } catch {
       return 'denied';
     }
+  }
+
+  /** Minta izin notifikasi bila statusnya masih "prompt". */
+  async ensurePermission(): Promise<NotificationPermissionState> {
+    const current = await this.getPermissionState();
+    if (current !== 'prompt') return current;
+    return this.requestPermission();
   }
 
   /** Channel wajib dibuat sekali sebelum notifikasi Android bisa muncul. */

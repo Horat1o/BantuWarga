@@ -45,6 +45,12 @@
                 android:resource="@xml/bantuwarga_widget_info" />
         </receiver>
 
+        <!-- Layanan lokasi latar belakang (Foreground Service) -->
+        <service
+            android:name=".nativebridge.BantuWargaLocationService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities=".fileprovider"
