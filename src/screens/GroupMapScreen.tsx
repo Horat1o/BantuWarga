@@ -19,6 +19,7 @@ import {
   Cross,
   Crosshair,
   History,
+  HelpCircle,
   ListFilter,
   LogOut,
   Navigation,
@@ -36,11 +37,15 @@ import { ActiveSosMedicalModal } from '../components/ActiveSosMedicalModal';
 import { CircleLeafletMap } from '../components/CircleLeafletMap';
 import { CircleSetupView } from '../components/CircleSetupView';
 import { EmergencyFacilitiesPanel } from '../components/EmergencyFacilitiesPanel';
+import { GuideCenter } from '../components/GuideCenter';
 import { MemberAvatar } from '../components/MemberAvatar';
+import { OnboardingTour } from '../components/OnboardingTour';
+import { QuickHelpSheet } from '../components/QuickHelpSheet';
 import { SosViewerQuickCalls } from '../components/SosViewerQuickCalls';
 import { EMERGENCY_FACILITIES } from '../data/emergencyFacilities';
 import { useTheme } from '../hooks/useTheme';
 import { useCircleNotifications } from '../hooks/useCircleNotifications';
+import { useOnboardingTour } from '../hooks/useOnboardingTour';
 import {
   COMMUNITY_SAFETY_CAUTION_NOTE,
   CommunityAlertResponse,
@@ -81,6 +86,10 @@ import {
   saveAlertSoundMuted,
   triggerEmergencyAlertFeedback,
 } from '../utils/sosBeaconHelpers';
+import {
+  ONBOARDING_TOUR_STEPS,
+  type QuickHelpPageId,
+} from '../utils/onboardingGuide';
 import { EmergencyDirectoryScreen } from './EmergencyDirectoryScreen';
 import { ProfileMedicalIdScreen } from './ProfileMedicalIdScreen';
 import { SosCountdownScreen } from './SosCountdownScreen';
@@ -208,6 +217,21 @@ export function GroupMapScreen({
   const [showFacilitiesLayer, setShowFacilitiesLayer] = useState(true);
   const [showFacilitiesDrawer, setShowFacilitiesDrawer] = useState(false);
   const [copiedInviteNotice, setCopiedInviteNotice] = useState(false);
+
+  // Panduan pengguna: tur singkat sekali pakai, bantuan kontekstual, pusat FAQ.
+  const tour = useOnboardingTour();
+  const [quickHelpPage, setQuickHelpPage] = useState<QuickHelpPageId | null>(
+    null,
+  );
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
+
+  // Ikuti tab yang relevan dengan langkah tur agar konteksnya terlihat jelas.
+  useEffect(() => {
+    if (!tour.isOpen) return;
+    const stepTab = ONBOARDING_TOUR_STEPS[tour.stepIndex]?.tab;
+    if (stepTab === undefined) return;
+    setSelectedTabIndex((current) => (current === stepTab ? current : stepTab));
+  }, [tour.isOpen, tour.stepIndex]);
 
   const [newCircleName, setNewCircleName] = useState('');
   const [joinInviteCode, setJoinInviteCode] = useState('');
@@ -750,6 +774,11 @@ export function GroupMapScreen({
   const hasActiveCircle =
     userProfile.circles.length > 0 && Boolean(userProfile.activeCircleId);
 
+  /** Saat alur SOS aktif, semua lapisan panduan disembunyikan. */
+  const isSosOverlayOpen =
+    countdownSource !== null ||
+    (activeIncident !== null && isIncidentActive(activeIncident));
+
   const activeCircle =
     userProfile.circles.find(
       (c) => c.circleId === userProfile.activeCircleId,
@@ -932,6 +961,16 @@ export function GroupMapScreen({
                   className="w-10 h-10 bg-white dark:bg-slate-900 rounded-xl shadow-md flex items-center justify-center text-slate-900 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer border border-slate-200/80 dark:border-slate-700 shrink-0"
                 >
                   <Crosshair className="w-5 h-5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setQuickHelpPage('circle-map')}
+                  title="Cara pakai halaman ini"
+                  aria-label="Buka bantuan cara pakai halaman ini"
+                  className="w-10 h-10 bg-white dark:bg-slate-900 rounded-xl shadow-md flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer border border-slate-200/80 dark:border-slate-700 shrink-0"
+                >
+                  <HelpCircle className="w-5 h-5" />
                 </button>
               </div>
 
@@ -1424,6 +1463,7 @@ export function GroupMapScreen({
               triggerSosCountdown(SosTriggerSource.inAppButton)
             }
             onOpenWhatsappSettings={openWhatsappSettings}
+            onOpenQuickHelp={() => setQuickHelpPage('sos')}
           />
         )}
 
@@ -1435,6 +1475,12 @@ export function GroupMapScreen({
             currentLongitude={currentLng}
             focusWhatsappSectionNonce={waSettingsScrollNonce}
             onLeftLastCircle={() => setSelectedTabIndex(0)}
+            onOpenQuickHelp={() => setQuickHelpPage('profile')}
+            onOpenGuide={() => setIsGuideOpen(true)}
+            onReplayTour={() => {
+              setIsGuideOpen(false);
+              tour.start();
+            }}
           />
         )}
       </main>
@@ -2016,6 +2062,36 @@ export function GroupMapScreen({
           onOpenWhatsappSettings={openWhatsappSettings}
         />
       )}
+
+      {/* Tur panduan singkat (sekali saat pertama masuk, bisa diputar ulang) */}
+      <OnboardingTour
+        isOpen={tour.isOpen && !isSosOverlayOpen}
+        stepIndex={tour.stepIndex}
+        stepCount={tour.stepCount}
+        onNext={tour.next}
+        onBack={tour.back}
+        onSkip={tour.skip}
+      />
+
+      {/* Bantuan kontekstual "Cara Pakai Halaman Ini" */}
+      <QuickHelpSheet
+        page={quickHelpPage}
+        onClose={() => setQuickHelpPage(null)}
+        onOpenGuide={() => {
+          setQuickHelpPage(null);
+          setIsGuideOpen(true);
+        }}
+      />
+
+      {/* Pusat panduan lengkap & FAQ */}
+      <GuideCenter
+        isOpen={isGuideOpen && !isSosOverlayOpen}
+        onClose={() => setIsGuideOpen(false)}
+        onReplayTour={() => {
+          setIsGuideOpen(false);
+          tour.start();
+        }}
+      />
     </div>
   );
 }

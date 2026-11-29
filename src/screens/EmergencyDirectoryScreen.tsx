@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import {
   Ambulance,
   Flame,
+  HelpCircle,
   LayoutGrid,
   LifeBuoy,
   Phone,
@@ -34,6 +35,8 @@ interface EmergencyDirectoryScreenProps {
   currentLongitude: number;
   onTriggerOneTapSos: () => void;
   onOpenWhatsappSettings: () => void;
+  /** Membuka bantuan singkat "cara pakai halaman ini". */
+  onOpenQuickHelp?: () => void;
 }
 
 interface CategoryTileMeta {
@@ -97,6 +100,7 @@ export function EmergencyDirectoryScreen({
   currentLongitude,
   onTriggerOneTapSos,
   onOpenWhatsappSettings,
+  onOpenQuickHelp,
 }: EmergencyDirectoryScreenProps) {
   const [selectedCategory, setSelectedCategory] = useState<EmergencyCategory | null>(
     null,
@@ -126,7 +130,19 @@ export function EmergencyDirectoryScreen({
     <div className="bw-lock-x h-full overflow-y-auto overflow-x-hidden bg-slate-50 dark:bg-slate-950 px-4 pt-4 pb-8 transition-colors">
       <div className="max-w-2xl mx-auto space-y-4">
         {/* Pusat Darurat SOS — Tombol Bulat Besar */}
-        <div className="p-6 bg-white dark:bg-slate-900 rounded-2xl border border-red-200 dark:border-red-900/60 flex flex-col items-center text-center">
+        <div className="relative p-6 bg-white dark:bg-slate-900 rounded-2xl border border-red-200 dark:border-red-900/60 flex flex-col items-center text-center">
+          {onOpenQuickHelp && (
+            <button
+              type="button"
+              onClick={onOpenQuickHelp}
+              title="Cara pakai halaman ini"
+              aria-label="Buka bantuan cara pakai halaman SOS"
+              className="absolute top-3 right-3 min-h-[36px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <HelpCircle className="w-4 h-4" />
+              <span className="hidden sm:inline">Panduan</span>
+            </button>
+          )}
           <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
             Pusat Darurat SOS
           </h2>

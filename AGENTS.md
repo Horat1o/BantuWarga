@@ -32,6 +32,13 @@ Konfigurasi mobile berada di `android/`, konfigurasi web di `capacitor.config.ts
 listener `appUrlOpen`. Setiap perubahan alur SOS harus lewat `src/utils/sosTiming.ts`
 (`SOS_COUNTDOWN_SECONDS`, `SOS_HOLD_MS`) — jangan menulis angka hitung mundur sebagai literal.
 
+**Panduan pengguna.** Seluruh teks tur, bantuan kontekstual, checklist kesiapan, dan FAQ berada di
+`src/utils/onboardingGuide.ts`; jangan menduplikasi teks di komponen. Status "tur sudah pernah
+dilihat" disimpan oleh `src/utils/onboardingStorage.ts` (kunci `bantuwarga_onboarding_tour_v1`).
+Tur dijalankan `src/hooks/useOnboardingTour.ts` dan ditampilkan `src/components/OnboardingTour.tsx`;
+tombol "Putar Ulang Tur" memanggil `start()`. Komponen panduan hanya dirender saat dibuka agar tidak
+menambah beban render peta.
+
 **Aturan:** Jangan menaikkan versi mayor Capacitor, Firebase, atau plugin authentication tanpa
 pembahasan eksplisit. `@capacitor-firebase/authentication` 8.x dipasangkan dengan Capacitor 8 dan
 Firebase 11 — kombinasi ini sudah terverifikasi, perubahan versi berisiko merusak Auth Android.

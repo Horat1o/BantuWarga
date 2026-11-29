@@ -55,6 +55,28 @@
   animation: bw-hold-progress var(--bw-hold-duration) linear forwards;
 }
 
+/* Kartu panduan/tur: animasi ringan berbasis opacity + transform (GPU). */
+@keyframes bw-tour-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bw-tour-card {
+  animation: bw-tour-rise 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bw-tour-card {
+    animation: none;
+  }
+}
+
 .leaflet-container {
   font-family: inherit;
   z-index: 0;

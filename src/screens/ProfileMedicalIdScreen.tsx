@@ -2,9 +2,11 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import {
   AlertTriangle,
   Bell,
+  BookOpen,
   Camera,
   Copy,
   Download,
+  HelpCircle,
   Lock,
   LockOpen,
   LogOut,
@@ -13,6 +15,7 @@ import {
   Monitor,
   Moon,
   Pencil,
+  PlayCircle,
   Plus,
   Smartphone,
   Sun,
@@ -62,6 +65,12 @@ interface ProfileMedicalIdScreenProps {
   currentLongitude: number;
   focusWhatsappSectionNonce?: number;
   onLeftLastCircle?: () => void;
+  /** Buka bantuan singkat untuk halaman ini. */
+  onOpenQuickHelp?: () => void;
+  /** Buka pusat panduan lengkap & FAQ. */
+  onOpenGuide?: () => void;
+  /** Putar ulang tur panduan dari langkah pertama. */
+  onReplayTour?: () => void;
 }
 
 function ToggleRow({
@@ -116,6 +125,9 @@ export function ProfileMedicalIdScreen({
   currentLongitude,
   focusWhatsappSectionNonce,
   onLeftLastCircle,
+  onOpenQuickHelp,
+  onOpenGuide,
+  onReplayTour,
 }: ProfileMedicalIdScreenProps) {
   const med = userProfile.medicalId;
   const [medicalFullName, setMedicalFullName] = useState(userProfile.fullName);
@@ -549,6 +561,59 @@ export function ProfileMedicalIdScreen({
             </p>
           )}
         </div>
+
+        {/* Bantuan & Panduan Pengguna */}
+        {(onOpenGuide || onReplayTour || onOpenQuickHelp) && (
+          <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
+                <HelpCircle className="w-5 h-5" />
+              </span>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-[15px] font-bold text-slate-900 dark:text-white">
+                  Bantuan &amp; Panduan
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Baru pertama kali memakai BantuWarga? Mulai dari sini — ada
+                  tur singkat, panduan lengkap, dan pertanyaan umum.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {onReplayTour && (
+                <button
+                  type="button"
+                  onClick={onReplayTour}
+                  className="min-h-[46px] px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <PlayCircle className="w-4 h-4 shrink-0" />
+                  Putar Ulang Tur
+                </button>
+              )}
+              {onOpenGuide && (
+                <button
+                  type="button"
+                  onClick={onOpenGuide}
+                  className="min-h-[46px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4 shrink-0" />
+                  Panduan Lengkap
+                </button>
+              )}
+              {onOpenQuickHelp && (
+                <button
+                  type="button"
+                  onClick={onOpenQuickHelp}
+                  className="min-h-[46px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <HelpCircle className="w-4 h-4 shrink-0" />
+                  Cara Pakai Halaman Ini
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Pemilih Tema Tampilan (Sistem / Terang / Gelap) */}
         <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800">
