@@ -16,6 +16,10 @@ export interface UsePressAndHoldParams {
   onTap?: () => void;
   /** Dipanggil begitu jari menyentuh tombol, untuk feedback awal. */
   onPressStart?: () => void;
+  /** Dipanggil berkala selama tombol ditahan, untuk getaran progres. */
+  onHoldTick?: () => void;
+  /** Selang antar onHoldTick (milidetik). */
+  holdTickMs?: number;
   /** Toleransi geser jari sebelum gestur tahan dibatalkan (piksel). */
   moveTolerancePx?: number;
 }
@@ -45,11 +49,14 @@ export function usePressAndHold({
   onHoldComplete,
   onTap,
   onPressStart,
+  onHoldTick,
+  holdTickMs = 700,
   moveTolerancePx = 14,
 }: UsePressAndHoldParams): PressAndHoldHandlers {
   const [isHolding, setIsHolding] = useState(false);
 
   const timeoutRef = useRef<number | null>(null);
+  const tickRef = useRef<number | null>(null);
   const originRef = useRef({ x: 0, y: 0 });
   const isActiveRef = useRef(false);
   const suppressNextClickRef = useRef(false);
@@ -62,6 +69,10 @@ export function usePressAndHold({
   tapRef.current = onTap;
   const pressStartRef = useRef(onPressStart);
   pressStartRef.current = onPressStart;
+  const holdTickRef = useRef(onHoldTick);
+  holdTickRef.current = onHoldTick;
+  const holdTickMsRef = useRef(holdTickMs);
+  holdTickMsRef.current = holdTickMs;
   const holdMsRef = useRef(holdMs);
   holdMsRef.current = holdMs;
   const toleranceRef = useRef(moveTolerancePx);
@@ -71,6 +82,10 @@ export function usePressAndHold({
     if (timeoutRef.current !== null) {
       window.clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
+    }
+    if (tickRef.current !== null) {
+      window.clearInterval(tickRef.current);
+      tickRef.current = null;
     }
   }, []);
 
@@ -94,6 +109,11 @@ export function usePressAndHold({
 
       setIsHolding(true);
       pressStartRef.current?.();
+
+      // Getaran progres selama ditahan supaya pengguna merasakan hitungannya.
+      tickRef.current = window.setInterval(() => {
+        holdTickRef.current?.();
+      }, holdTickMsRef.current);
 
       timeoutRef.current = window.setTimeout(() => {
         if (!isActiveRef.current) return;

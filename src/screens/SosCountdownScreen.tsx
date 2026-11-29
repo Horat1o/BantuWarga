@@ -320,6 +320,16 @@ export function SosCountdownScreen({
             }
           />
 
+          {/* Aksi utama: hentikan SOS. Ditaruh tepat di bawah panggilan darurat
+              langsung agar terjangkau tanpa perlu menggulir ke bawah. */}
+          <button
+            type="button"
+            onClick={handleResolveActiveSos}
+            className="w-full min-h-[56px] rounded-xl bg-green-600 hover:bg-green-700 text-white text-[15px] font-extrabold cursor-pointer transition shadow-sm"
+          >
+            Saya Sudah Aman (Hentikan SOS)
+          </button>
+
           {unlockedMedicalId && (
             <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
               <h3 className="text-[15px] font-bold text-slate-900 dark:text-white">
@@ -354,14 +364,6 @@ export function SosCountdownScreen({
           >
             <MessageSquare className="w-4 h-4 text-slate-700 dark:text-slate-300" />
             Atur Template Pesan Darurat
-          </button>
-
-          <button
-            type="button"
-            onClick={handleResolveActiveSos}
-            className="w-full h-[54px] rounded-xl bg-green-600 hover:bg-green-700 text-white text-[15px] font-bold cursor-pointer transition"
-          >
-            Saya Sudah Aman (Hentikan SOS)
           </button>
         </div>
       </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -19,6 +20,18 @@ export function usePWAInstall() {
   const [isIOS] = useState(() => {
     if (typeof window === 'undefined') return false;
     return /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase());
+  });
+  /**
+   * True saat berjalan sebagai aplikasi Android/iOS (bukan browser). Di mode ini
+   * alur pemasangan PWA browser tidak berlaku; yang relevan adalah Widget
+   * layar utama Android.
+   */
+  const [isNative] = useState(() => {
+    try {
+      return Capacitor.isNativePlatform();
+    } catch {
+      return false;
+    }
   });
 
   useEffect(() => {
@@ -60,6 +73,7 @@ export function usePWAInstall() {
     isInstallable: Boolean(deferredPrompt),
     isInstalled,
     isIOS,
+    isNative,
     install,
   };
 }

@@ -136,6 +136,17 @@ export interface FaqItem {
   steps?: string[];
 }
 
+/**
+ * Langkah memasang Widget BantuWarga di layar utama Android.
+ * Dipakai bersama oleh modal pemasangan dan FAQ agar tidak ada dua versi teks.
+ */
+export const WIDGET_INSTALL_STEPS: string[] = [
+  'Tekan lama area kosong di layar utama HP Anda.',
+  'Pilih menu "Widget" (di sebagian HP bernama "Alat widget").',
+  'Cari "BantuWarga", lalu seret widget "SOS BantuWarga" ke layar utama.',
+  'Ketuk widget tersebut untuk langsung membuka SOS.',
+];
+
 export const GUIDE_FAQ: FaqItem[] = [
   {
     id: 'beda-sos',
@@ -159,12 +170,7 @@ export const GUIDE_FAQ: FaqItem[] = [
     question: 'Bagaimana menambah widget BantuWarga di layar utama HP Android?',
     answer:
       'Widget membuat tombol SOS bisa dijangkau lebih cepat saat tangan sedang sibuk.',
-    steps: [
-      'Tekan lama area kosong di layar utama HP Anda.',
-      'Pilih menu "Widget" (di sebagian HP bernama "Alat widget").',
-      'Cari "BantuWarga", lalu seret widget "SOS BantuWarga" ke layar utama.',
-      'Ketuk widget tersebut untuk langsung membuka SOS.',
-    ],
+    steps: WIDGET_INSTALL_STEPS,
   },
 ];
 

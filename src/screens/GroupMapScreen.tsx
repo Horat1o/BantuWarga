@@ -33,6 +33,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import { ActiveSosMedicalModal } from '../components/ActiveSosMedicalModal';
 import { CircleLeafletMap } from '../components/CircleLeafletMap';
 import { CircleSetupView } from '../components/CircleSetupView';
@@ -211,6 +212,15 @@ export function GroupMapScreen({
     startHeight: number;
     moved: boolean;
   } | null>(null);
+
+  // Gestur pada tombol Circle di kiri atas (geser ganti Circle / buka daftar).
+  const circleSwipeRef = useRef<{
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressCircleClickRef = useRef(false);
+  const [isCircleSwiping, setIsCircleSwiping] = useState(false);
   const [showAddPersonSheet, setShowAddPersonSheet] = useState(false);
   const [showCircleSwitcherSheet, setShowCircleSwitcherSheet] = useState(false);
   const [detailMember, setDetailMember] = useState<MemberLocation | null>(null);
@@ -353,6 +363,80 @@ export function GroupMapScreen({
       snapSheetToNearest(sheetHeight);
     },
     [sheetHeight, snapSheetToNearest, toggleSheetSize],
+  );
+
+  // ---- Gestur tombol Circle di kiri atas ----
+
+  const handleCirclePointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      circleSwipeRef.current = {
+        startX: event.clientX,
+        startY: event.clientY,
+        moved: false,
+      };
+      setIsCircleSwiping(true);
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    },
+    [],
+  );
+
+  const handleCirclePointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      const start = circleSwipeRef.current;
+      if (!start) return;
+      if (
+        Math.hypot(event.clientX - start.startX, event.clientY - start.startY) >
+        10
+      ) {
+        start.moved = true;
+      }
+    },
+    [],
+  );
+
+  const handleCirclePointerEnd = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      const start = circleSwipeRef.current;
+      circleSwipeRef.current = null;
+      setIsCircleSwiping(false);
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      if (!start) return;
+
+      const deltaX = event.clientX - start.startX;
+      const deltaY = event.clientY - start.startY;
+      if (!start.moved) return; // tap: biarkan onClick membuka daftar
+
+      suppressCircleClickRef.current = true;
+
+      const SWIPE_THRESHOLD_PX = 40;
+      const absX = Math.abs(deltaX);
+      const absY = Math.abs(deltaY);
+
+      if (absX >= absY && absX >= SWIPE_THRESHOLD_PX) {
+        const circles = userProfile.circles;
+        if (circles.length > 1) {
+          const currentIndex = circles.findIndex(
+            (circle) => circle.circleId === userProfile.activeCircleId,
+          );
+          const step = deltaX < 0 ? 1 : -1;
+          const nextIndex =
+            (Math.max(currentIndex, 0) + step + circles.length) % circles.length;
+          const nextCircle = circles[nextIndex];
+          if (nextCircle) {
+            void authService.switchActiveCircle(nextCircle.circleId);
+          }
+        }
+        return;
+      }
+
+      if (deltaY >= SWIPE_THRESHOLD_PX) {
+        setShowCircleSwitcherSheet(true);
+      }
+    },
+    [userProfile.activeCircleId, userProfile.circles],
   );
 
   const currentLatRef = useRef(currentLat);
@@ -637,7 +721,12 @@ export function GroupMapScreen({
 
     return () => {
       unsubBattery();
-      locationTrackerService.stopTracking();
+      // Jika pengguna mengaktifkan berbagi lokasi 24/7, biarkan Foreground
+      // Service tetap hidup agar posisi terus terkirim walau aplikasi ditutup.
+      locationTrackerService.stopTracking({
+        keepNativeRunning:
+          userProfileRef.current.preferences.shareLocation24x7 === true,
+      });
       fallDetectionService.dispose();
     };
   }, [requestAndStartGps, triggerSosCountdown]);
@@ -747,6 +836,15 @@ export function GroupMapScreen({
     void notificationService.getPermissionState().then((state) => {
       if (cancelled) return;
       setNotifPermission(toUiPermissionState(state));
+
+      // Di Android 13+, minta izin sekali saat aplikasi mulai agar peringatan
+      // darurat bisa tampil walau layar sedang mati.
+      if (state === 'prompt' && Capacitor.isNativePlatform()) {
+        void notificationService.ensurePermission().then((next) => {
+          if (cancelled) return;
+          setNotifPermission(toUiPermissionState(next));
+        });
+      }
     });
     return () => {
       cancelled = true;
@@ -909,8 +1007,25 @@ export function GroupMapScreen({
               <div className="flex items-center gap-2 pointer-events-auto">
                 <button
                   type="button"
-                  onClick={() => setShowCircleSwitcherSheet(true)}
-                  className="flex-1 min-w-0 bg-white dark:bg-slate-900 rounded-xl shadow-md px-3.5 py-2.5 flex items-center gap-2 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer border border-slate-200/80 dark:border-slate-700"
+                  onPointerDown={handleCirclePointerDown}
+                  onPointerMove={handleCirclePointerMove}
+                  onPointerUp={handleCirclePointerEnd}
+                  onPointerCancel={handleCirclePointerEnd}
+                  onClick={(event) => {
+                    if (suppressCircleClickRef.current) {
+                      suppressCircleClickRef.current = false;
+                      event.preventDefault();
+                      return;
+                    }
+                    setShowCircleSwitcherSheet(true);
+                  }}
+                  title="Geser kiri/kanan untuk ganti Circle · geser ke bawah untuk daftar"
+                  aria-label={`Circle aktif ${userProfile.activeCircleName}. Geser kiri atau kanan untuk berganti Circle, geser ke bawah untuk membuka daftar.`}
+                  className={`flex-1 min-w-0 bg-white dark:bg-slate-900 rounded-xl shadow-md px-3.5 py-2.5 flex items-center gap-2 cursor-pointer border touch-none select-none ${
+                    isCircleSwiping
+                      ? 'bg-slate-50 dark:bg-slate-800 border-red-300 dark:border-red-800'
+                      : 'hover:bg-slate-50 dark:hover:bg-slate-800 border-slate-200/80 dark:border-slate-700'
+                  }`}
                 >
                   <Users className="w-5 h-5 text-slate-900 dark:text-slate-100 shrink-0" />
                   <span className="flex-1 text-left text-sm font-bold text-slate-900 dark:text-white truncate">

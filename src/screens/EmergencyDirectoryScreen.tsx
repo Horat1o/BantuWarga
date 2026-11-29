@@ -117,6 +117,7 @@ export function EmergencyDirectoryScreen({
   const sosHold = usePressAndHold({
     holdMs: SOS_HOLD_MS,
     onPressStart: () => vibrate('tap'),
+    onHoldTick: () => vibrate('tick'),
     onHoldComplete: triggerSos,
     onTap: triggerSos,
   });

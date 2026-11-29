@@ -38,9 +38,16 @@ import {
 import { ExternalActionService } from '../services/externalActionService';
 import { fallDetectionService } from '../services/fallDetectionService';
 import { circleService } from '../services/groupRealtimeService';
+import { locationTrackerService } from '../services/locationTrackerService';
+import { nativeBridge } from '../services/nativeBridge';
+import {
+  notificationService,
+  type NotificationPermissionState,
+} from '../services/notificationService';
 import type { ThemeMode } from '../services/themeService';
 import { whatsappContactsService } from '../services/whatsappContactsService';
 import { readResizedAvatarDataUrl } from '../utils/imageFile';
+import { WIDGET_INSTALL_STEPS } from '../utils/onboardingGuide';
 import {
   IMPACT_CATEGORIES,
   IMPACT_SENSITIVITY_PRESETS,
@@ -194,7 +201,58 @@ export function ProfileMedicalIdScreen({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const waSectionRef = useRef<HTMLDivElement | null>(null);
   const { mode: themeMode, setThemeMode } = useTheme();
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isIOS, isNative, install } =
+    usePWAInstall();
+
+  const [notifState, setNotifState] =
+    useState<NotificationPermissionState>('prompt');
+  const [isBackgroundTracking, setIsBackgroundTracking] = useState(false);
+  const [hasBackgroundPermission, setHasBackgroundPermission] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void notificationService.getPermissionState().then((state) => {
+      if (!cancelled) setNotifState(state);
+    });
+
+    if (isNative) {
+      void nativeBridge
+        .isBackgroundLocationRunning()
+        .then((running) => {
+          if (!cancelled) setIsBackgroundTracking(running);
+        })
+        .catch(() => {
+          // Abaikan: layanan mungkin belum pernah dimulai.
+        });
+      setHasBackgroundPermission(locationTrackerService.hasBackgroundPermission);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isNative]);
+
+  const handleEnableNotifications = async () => {
+    const next = await notificationService.requestPermission();
+    setNotifState(next);
+  };
+
+  const handleOpenBatterySettings = async () => {
+    try {
+      await nativeBridge.openBatteryOptimizationSettings();
+    } catch (error) {
+      console.warn('[BantuWarga] Gagal membuka pengaturan baterai:', error);
+    }
+  };
+
+  const notificationStatusLabel =
+    notifState === 'granted'
+      ? 'Aktif'
+      : notifState === 'denied'
+        ? 'Ditolak — aktifkan lewat pengaturan aplikasi'
+        : notifState === 'unsupported'
+          ? 'Tidak didukung perangkat ini'
+          : 'Belum diizinkan';
 
   useEffect(() => {
     if (!focusWhatsappSectionNonce) return;
@@ -647,7 +705,7 @@ export function ProfileMedicalIdScreen({
           </div>
         </div>
 
-        {/* Banner Pasang ke Layar Utama (Widget / Shortcut SOS) */}
+        {/* Banner Widget SOS / Shortcut Layar Utama */}
         <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-red-200 dark:border-red-900/60">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
@@ -655,40 +713,120 @@ export function ProfileMedicalIdScreen({
             </div>
             <div className="flex-1 min-w-0">
               <h3 className="text-[15px] font-bold text-slate-900 dark:text-white">
-                Pasang ke Layar Utama (Shortcut SOS)
+                {isNative ? 'Widget SOS di Layar Utama' : 'Pasang ke Layar Utama (Shortcut SOS)'}
               </h3>
               <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                {isInstalled
-                  ? 'Aplikasi terpasang! Tekan lama ikon BantuWarga di layar utama HP Anda dan pilih shortcut "Darurat SOS" untuk langsung memicu hitung mundur 5 detik.'
-                  : 'Tambahkan ikon BantuWarga ke layar utama HP Android/iOS untuk akses cepat shortcut "Darurat SOS" kapan saja.'}
+                {isNative
+                  ? 'Widget BantuWarga membuat tombol SOS bisa diakses satu ketukan dari layar utama HP Android, tanpa membuka aplikasi lebih dulu.'
+                  : isInstalled
+                    ? 'Aplikasi terpasang! Tekan lama ikon BantuWarga di layar utama HP Anda dan pilih shortcut "Darurat SOS" untuk langsung memicu hitung mundur 5 detik.'
+                    : 'Tambahkan ikon BantuWarga ke layar utama HP Android/iOS untuk akses cepat shortcut "Darurat SOS" kapan saja.'}
               </p>
             </div>
           </div>
 
-          {!isInstalled && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {isInstallable ? (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {isNative ? (
+              <button
+                type="button"
+                onClick={() => setShowHomescreenGuide(true)}
+                className="min-h-[44px] px-4 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Smartphone className="w-4 h-4" />
+                Panduan Pasang Widget
+              </button>
+            ) : isInstallable ? (
+              <button
+                type="button"
+                onClick={() => void install()}
+                className="min-h-[44px] px-4 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                Pasang ke Layar Utama
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowHomescreenGuide(true)}
+                className="min-h-[44px] px-4 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                Cara Pasang ke Layar Utama
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Notifikasi & Lokasi Latar Belakang (khusus Android) */}
+        {isNative && (
+          <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <Bell className="w-5 h-5" />
+              </span>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-[15px] font-bold text-slate-900 dark:text-white">
+                  Notifikasi &amp; Lokasi Latar Belakang
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Supaya peringatan darurat tetap muncul dan posisi Anda tetap
+                  terkirim saat layar mati atau aplikasi ditutup, izinkan
+                  notifikasi dan kecualikan BantuWarga dari pembatasan baterai.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[13px] font-bold text-slate-900 dark:text-white">
+                  Izin notifikasi
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                  Status: {notificationStatusLabel}
+                </p>
+              </div>
+              {notifState !== 'granted' && notifState !== 'unsupported' && (
                 <button
                   type="button"
-                  onClick={() => void install()}
-                  className="min-h-[44px] px-4 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => void handleEnableNotifications()}
+                  className="min-h-[40px] px-3 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold shrink-0 cursor-pointer"
                 >
-                  <Download className="w-4 h-4" />
-                  Pasang ke Layar Utama
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowHomescreenGuide(true)}
-                  className="min-h-[44px] px-4 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  Cara Pasang ke Layar Utama
+                  Aktifkan
                 </button>
               )}
             </div>
-          )}
-        </div>
+
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 space-y-2">
+              <div>
+                <p className="text-[13px] font-bold text-slate-900 dark:text-white">
+                  Optimasi baterai
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
+                  Android bisa menghentikan pembaruan lokasi dan notifikasi saat
+                  aplikasi tidak dipakai. Di layar pengaturan baterai, pilih
+                  “Tanpa batasan” untuk BantuWarga.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleOpenBatterySettings()}
+                className="min-h-[40px] px-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-xs font-bold cursor-pointer"
+              >
+                Buka Pengaturan Baterai
+              </button>
+            </div>
+
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+              Layanan lokasi latar belakang:{' '}
+              <strong>{isBackgroundTracking ? 'aktif' : 'belum aktif'}</strong> ·
+              Izin lokasi sepanjang waktu:{' '}
+              <strong>
+                {hasBackgroundPermission ? 'diberikan' : 'belum diberikan'}
+              </strong>
+              . Aktifkan “Bagikan lokasi 24/7” di bawah agar layanan berjalan.
+            </p>
+          </div>
+        )}
 
         {/* Kontak WhatsApp Darurat (Maks. 7 Kontak) */}
         <div
@@ -1566,7 +1704,9 @@ export function ProfileMedicalIdScreen({
                 id="pwa-guide-title"
                 className="text-base font-bold text-slate-900 dark:text-white"
               >
-                Pasang Shortcut SOS ke Layar Utama
+                {isNative
+                  ? 'Pasang Widget SOS di Layar Utama'
+                  : 'Pasang Shortcut SOS ke Layar Utama'}
               </h3>
               <button
                 type="button"
@@ -1578,7 +1718,19 @@ export function ProfileMedicalIdScreen({
               </button>
             </div>
 
-            {isIOS ? (
+            {isNative ? (
+              <>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Widget dipasang langsung dari layar utama HP Android — tidak
+                  perlu membuka browser.
+                </p>
+                <ol className="text-xs text-slate-700 dark:text-slate-300 space-y-2 list-decimal pl-4 leading-relaxed">
+                  {WIDGET_INSTALL_STEPS.map((stepLine) => (
+                    <li key={stepLine}>{stepLine}</li>
+                  ))}
+                </ol>
+              </>
+            ) : isIOS ? (
               <ol className="text-xs text-slate-700 dark:text-slate-300 space-y-2 list-decimal pl-4 leading-relaxed">
                 <li>
                   Ketuk tombol <strong>Bagikan (Share)</strong> di bilah Safari
