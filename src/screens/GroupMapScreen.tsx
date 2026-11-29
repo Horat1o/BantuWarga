@@ -50,6 +50,7 @@ import { useCircleNotifications } from '../hooks/useCircleNotifications';
 import { useOnboardingTour } from '../hooks/useOnboardingTour';
 import { usePermissionWizard } from '../hooks/usePermissionWizard';
 import {
+  COMMUNITY_ALERT_RADIUS_METERS,
   COMMUNITY_SAFETY_CAUTION_NOTE,
   CommunityAlertResponse,
   SosTriggerSource,
@@ -230,6 +231,9 @@ export function GroupMapScreen({
   const [showAddPersonSheet, setShowAddPersonSheet] = useState(false);
   const [showCircleSwitcherSheet, setShowCircleSwitcherSheet] = useState(false);
   const [detailMember, setDetailMember] = useState<MemberLocation | null>(null);
+  const [clusterMembers, setClusterMembers] = useState<MemberLocation[] | null>(
+    null,
+  );
   const [showFacilitiesLayer, setShowFacilitiesLayer] = useState(true);
   const [showFacilitiesDrawer, setShowFacilitiesDrawer] = useState(false);
   const [copiedInviteNotice, setCopiedInviteNotice] = useState(false);
@@ -1079,6 +1083,8 @@ export function GroupMapScreen({
                 setSelectedActiveSosId(beacon.sosId);
                 moveMap(beacon.latitude, beacon.longitude, 16);
               }}
+              onSelectMemberCluster={(cluster) => setClusterMembers(cluster)}
+              communityRadiusMeters={COMMUNITY_ALERT_RADIUS_METERS}
             />
 
             {/* Top Floating Bar */}
@@ -2074,6 +2080,73 @@ export function GroupMapScreen({
       )}
 
       {/* Modal: Member Detail Sheet */}
+      {/* Modal: daftar anggota pada satu titik yang berdekatan */}
+      {clusterMembers && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setClusterMembers(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cluster-members-title"
+            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3 max-h-[80vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3
+                  id="cluster-members-title"
+                  className="text-[16px] font-extrabold text-slate-900 dark:text-white"
+                >
+                  {clusterMembers.length} anggota di titik ini
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                  Pilih nama untuk melihat detail lokasinya.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setClusterMembers(null)}
+                aria-label="Tutup daftar anggota"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {clusterMembers.map((member) => (
+                <button
+                  key={member.userId}
+                  type="button"
+                  onClick={() => {
+                    setDetailMember(member);
+                    setClusterMembers(null);
+                  }}
+                  className="w-full py-2.5 flex items-center gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 rounded-xl px-1 cursor-pointer"
+                >
+                  <MemberAvatar member={member} sizePx={40} />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-bold text-slate-900 dark:text-white truncate">
+                      {formatMemberDisplayName(member, userProfile.userId)}
+                    </span>
+                    <span className="block text-xs text-slate-500 dark:text-slate-400 truncate">
+                      {member.areaLabel} ·{' '}
+                      {formatBatteryBadgeText(
+                        member.batteryLevel,
+                        member.isCharging,
+                      )}
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {detailMember && (
         <div
           className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"

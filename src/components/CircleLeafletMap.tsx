@@ -16,6 +16,7 @@ import {
   type EmergencyFacilityWithDistance,
 } from '../utils/facilityHelpers';
 import type { ActiveSosBeaconWithDistance } from '../utils/sosBeaconHelpers';
+import { calculateHaversineMeters } from '../utils/firebaseHelpers';
 
 interface CircleLeafletMapProps {
   centerLat: number;
@@ -32,7 +33,14 @@ interface CircleLeafletMapProps {
   showFacilities?: boolean;
   activeSosBeacons?: ActiveSosBeaconWithDistance[];
   onSelectActiveSos?: (beacon: ActiveSosBeaconWithDistance) => void;
+  /** Dipanggil saat marker gabungan (≥2 anggota berdekatan) diketuk. */
+  onSelectMemberCluster?: (members: MemberLocation[]) => void;
+  /** Radius lingkaran merah SOS komunitas (meter). */
+  communityRadiusMeters?: number;
 }
+
+/** Jarak maksimum antar anggota agar dianggap satu titik (meter). */
+const MEMBER_CLUSTER_RADIUS_METERS = 30;
 
 function escapeHtml(input: string): string {
   return input
@@ -199,6 +207,102 @@ function buildMemberDivIcon(
   });
 }
 
+/**
+ * Ikon untuk ≥2 anggota yang berada di titik sama/berdekatan: avatar wakil titik
+ * plus bubble jumlah orang, supaya marker tidak saling menumpuk.
+ */
+function buildMemberClusterDivIcon(
+  clusterMembers: MemberLocation[],
+  currentUserId: string,
+  isDark: boolean,
+): L.DivIcon {
+  const anchor = clusterMembers[0];
+  const count = clusterMembers.length;
+  const anyEmergency = clusterMembers.some((m) => m.isEmergency);
+  const lowBat = clusterMembers.some((m) => isMemberLowBattery(m));
+  const displayName = formatMemberDisplayName(anchor, currentUserId);
+  const firstName = escapeHtml(displayName.split(/\s+/)[0] || 'Anggota');
+  const initial = escapeHtml((displayName[0] || '?').toUpperCase());
+
+  const ringColor = anyEmergency
+    ? '#DC2626'
+    : lowBat
+      ? '#D97706'
+      : isDark
+        ? '#E2E8F0'
+        : '#0F172A';
+  const ringBg = anyEmergency
+    ? '#DC2626'
+    : lowBat
+      ? '#D97706'
+      : isDark
+        ? '#0F172A'
+        : '#FFFFFF';
+  const badgeBg = isDark ? '#0F172A' : '#FFFFFF';
+  const badgeText = isDark ? '#F8FAFC' : '#0F172A';
+
+  const avatarInner = anchor.avatarPath
+    ? `<img src="${escapeHtml(anchor.avatarPath)}" alt="${firstName}" style="width:36px;height:36px;border-radius:9999px;object-fit:cover;display:block;" />`
+    : `<div style="width:36px;height:36px;border-radius:9999px;background:${escapeHtml(anchor.avatarColorHex || '#0F172A')};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;">${initial}</div>`;
+
+  const html = `
+    <div class="flex flex-col items-center cursor-pointer select-none" style="width:150px;">
+      <div style="position:relative;width:44px;height:44px;display:flex;align-items:center;justify-content:center;">
+        <div style="padding:2px;border-radius:9999px;background:${ringBg};border:2px solid ${ringColor};box-shadow:0 2px 6px rgba(15,23,42,0.28);">
+          ${avatarInner}
+        </div>
+        <span style="position:absolute;top:-7px;right:-9px;min-width:21px;height:21px;padding:0 5px;border-radius:9999px;background:#DC2626;color:#FFFFFF;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid ${isDark ? '#0F172A' : '#FFFFFF'};box-shadow:0 1px 4px rgba(15,23,42,0.35);">${count}</span>
+      </div>
+      <div style="margin-top:2px;padding:2px 6px;border-radius:6px;background:${badgeBg};border:1px solid ${isDark ? '#334155' : '#E2E8F0'};font-size:10px;font-weight:700;color:${badgeText};white-space:nowrap;max-width:148px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 3px rgba(15,23,42,0.2);">
+        ${firstName} +${count - 1}
+      </div>
+    </div>
+  `;
+
+  return L.divIcon({
+    html,
+    className: 'bw-member-marker-wrapper',
+    iconSize: [150, 72],
+    iconAnchor: [75, 36],
+  });
+}
+
+/** Kelompokkan anggota yang koordinatnya berdekatan menjadi satu titik. */
+function clusterMembersByProximity(members: MemberLocation[]): Array<{
+  key: string;
+  anchor: MemberLocation;
+  members: MemberLocation[];
+}> {
+  const clusters: Array<{
+    key: string;
+    anchor: MemberLocation;
+    members: MemberLocation[];
+  }> = [];
+
+  for (const member of members) {
+    const existing = clusters.find(
+      (cluster) =>
+        calculateHaversineMeters(
+          cluster.anchor.latitude,
+          cluster.anchor.longitude,
+          member.latitude,
+          member.longitude,
+        ) <= MEMBER_CLUSTER_RADIUS_METERS,
+    );
+    if (existing) {
+      existing.members.push(member);
+    } else {
+      clusters.push({
+        key: `cluster:${member.userId}`,
+        anchor: member,
+        members: [member],
+      });
+    }
+  }
+
+  return clusters;
+}
+
 function buildSosBeaconDivIcon(
   beacon: ActiveSosBeaconWithDistance,
   isDark: boolean,
@@ -250,18 +354,22 @@ export const CircleLeafletMap = memo(function CircleLeafletMap({
   showFacilities = true,
   activeSosBeacons = [],
   onSelectActiveSos,
+  onSelectMemberCluster,
+  communityRadiusMeters = 300,
 }: CircleLeafletMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const facilityLayerRef = useRef<L.LayerGroup | null>(null);
+  const sosRadiusLayerRef = useRef<L.LayerGroup | null>(null);
+  const sosRadiusRef = useRef<Map<string, L.Circle>>(new Map());
   const facilityMarkerRef = useRef<
     Map<string, { marker: L.Marker; signature: string }>
   >(new Map());
   const memberLayerRef = useRef<L.LayerGroup | null>(null);
   const sosBeaconLayerRef = useRef<L.LayerGroup | null>(null);
   const markerInstancesRef = useRef<
-    Map<string, { marker: L.Marker; signature: string; member: MemberLocation }>
+    Map<string, { marker: L.Marker; signature: string; members: MemberLocation[] }>
   >(new Map());
   const sosMarkerInstancesRef = useRef<
     Map<
@@ -274,6 +382,8 @@ export const CircleLeafletMap = memo(function CircleLeafletMap({
   onSelectMemberRef.current = onSelectMember;
   const onSelectActiveSosRef = useRef(onSelectActiveSos);
   onSelectActiveSosRef.current = onSelectActiveSos;
+  const onSelectMemberClusterRef = useRef(onSelectMemberCluster);
+  onSelectMemberClusterRef.current = onSelectMemberCluster;
   const initialConfigRef = useRef({
     lat: centerLat,
     lng: centerLng,
@@ -297,6 +407,7 @@ export const CircleLeafletMap = memo(function CircleLeafletMap({
     }).addTo(map);
 
     historyLayerRef.current = L.layerGroup().addTo(map);
+    sosRadiusLayerRef.current = L.layerGroup().addTo(map);
     facilityLayerRef.current = L.layerGroup().addTo(map);
     memberLayerRef.current = L.layerGroup().addTo(map);
     sosBeaconLayerRef.current = L.layerGroup().addTo(map);
@@ -305,14 +416,17 @@ export const CircleLeafletMap = memo(function CircleLeafletMap({
     const markerMap = markerInstancesRef.current;
     const sosMarkerMap = sosMarkerInstancesRef.current;
     const facilityMap = facilityMarkerRef.current;
+    const sosRadiusMap = sosRadiusRef.current;
     return () => {
       markerMap.clear();
       sosMarkerMap.clear();
       facilityMap.clear();
+      sosRadiusMap.clear();
       map.remove();
       mapRef.current = null;
       tileLayerRef.current = null;
       facilityLayerRef.current = null;
+      sosRadiusLayerRef.current = null;
       memberLayerRef.current = null;
       sosBeaconLayerRef.current = null;
       historyLayerRef.current = null;
@@ -438,51 +552,66 @@ export const CircleLeafletMap = memo(function CircleLeafletMap({
     if (!layer) return;
 
     const activeIds = new Set<string>();
+    const clusters = clusterMembersByProximity(members);
 
-    for (const m of members) {
-      activeIds.add(m.userId);
+    for (const cluster of clusters) {
+      activeIds.add(cluster.key);
+      const anchor = cluster.anchor;
+      const isCluster = cluster.members.length > 1;
+
       const signature = [
-        m.name,
-        m.batteryLevel ?? 'na',
-        m.isCharging ? '1' : '0',
-        m.isEmergency ? '1' : '0',
-        m.avatarPath ?? '',
-        m.avatarColorHex,
+        cluster.members.map((m) => m.userId).join(','),
+        cluster.members.some((m) => m.isEmergency) ? '1' : '0',
+        cluster.members.some((m) => isMemberLowBattery(m)) ? '1' : '0',
+        anchor.name,
+        anchor.batteryLevel ?? 'na',
+        anchor.isCharging ? '1' : '0',
+        anchor.avatarPath ?? '',
+        anchor.avatarColorHex,
         currentUserId,
         isDark ? 'dark' : 'light',
       ].join('|');
 
-      const existing = markerInstancesRef.current.get(m.userId);
+      const existing = markerInstancesRef.current.get(cluster.key);
       if (existing) {
-        existing.member = m;
+        existing.members = cluster.members;
         const currentLatLng = existing.marker.getLatLng();
         if (
-          currentLatLng.lat !== m.latitude ||
-          currentLatLng.lng !== m.longitude
+          currentLatLng.lat !== anchor.latitude ||
+          currentLatLng.lng !== anchor.longitude
         ) {
-          existing.marker.setLatLng([m.latitude, m.longitude]);
+          existing.marker.setLatLng([anchor.latitude, anchor.longitude]);
         }
         if (existing.signature !== signature) {
-          existing.marker.setIcon(buildMemberDivIcon(m, currentUserId, isDark));
+          existing.marker.setIcon(
+            isCluster
+              ? buildMemberClusterDivIcon(cluster.members, currentUserId, isDark)
+              : buildMemberDivIcon(anchor, currentUserId, isDark),
+          );
           existing.signature = signature;
         }
       } else {
-        const icon = buildMemberDivIcon(m, currentUserId, isDark);
-        const marker = L.marker([m.latitude, m.longitude], {
+        const icon = isCluster
+          ? buildMemberClusterDivIcon(cluster.members, currentUserId, isDark)
+          : buildMemberDivIcon(anchor, currentUserId, isDark);
+        const marker = L.marker([anchor.latitude, anchor.longitude], {
           icon,
           zIndexOffset: 200,
         });
         marker.on('click', () => {
-          const entry = markerInstancesRef.current.get(m.userId);
-          if (entry) {
-            onSelectMemberRef.current(entry.member);
+          const entry = markerInstancesRef.current.get(cluster.key);
+          if (!entry) return;
+          if (entry.members.length > 1) {
+            onSelectMemberClusterRef.current?.(entry.members);
+          } else {
+            onSelectMemberRef.current(entry.members[0]);
           }
         });
         marker.addTo(layer);
-        markerInstancesRef.current.set(m.userId, {
+        markerInstancesRef.current.set(cluster.key, {
           marker,
           signature,
-          member: m,
+          members: cluster.members,
         });
       }
     }
@@ -494,6 +623,52 @@ export const CircleLeafletMap = memo(function CircleLeafletMap({
       }
     }
   }, [members, currentUserId, isDark]);
+
+  // Lingkaran merah pudar 300 m di sekitar warga yang memicu SOS terdekat.
+  useEffect(() => {
+    const layer = sosRadiusLayerRef.current;
+    if (!layer) return;
+
+    const store = sosRadiusRef.current;
+    const activeIds = new Set<string>();
+
+    for (const beacon of activeSosBeacons) {
+      if (beacon.distanceMeters > communityRadiusMeters) continue;
+      activeIds.add(beacon.sosId);
+
+      const existing = store.get(beacon.sosId);
+      if (existing) {
+        const currentLatLng = existing.getLatLng();
+        if (
+          currentLatLng.lat !== beacon.latitude ||
+          currentLatLng.lng !== beacon.longitude
+        ) {
+          existing.setLatLng([beacon.latitude, beacon.longitude]);
+        }
+        if (existing.getRadius() !== communityRadiusMeters) {
+          existing.setRadius(communityRadiusMeters);
+        }
+      } else {
+        const circle = L.circle([beacon.latitude, beacon.longitude], {
+          radius: communityRadiusMeters,
+          color: '#ef4444',
+          weight: 1,
+          opacity: 0.5,
+          fillColor: '#ef4444',
+          fillOpacity: 0.15,
+          interactive: false,
+        }).addTo(layer);
+        store.set(beacon.sosId, circle);
+      }
+    }
+
+    for (const [id, circle] of store.entries()) {
+      if (!activeIds.has(id)) {
+        layer.removeLayer(circle);
+        store.delete(id);
+      }
+    }
+  }, [activeSosBeacons, communityRadiusMeters]);
 
   useEffect(() => {
     const layer = sosBeaconLayerRef.current;
