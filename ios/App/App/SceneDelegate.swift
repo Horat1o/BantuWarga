@@ -12,13 +12,16 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // mengembalikannya saat WebView pertama kali memuat. Plugin belum
         // terdaftar pada titik ini, jadi notifikasi appUrlOpen ditangani oleh
         // SceneDelegateProxy ketika view pertama kali tampil.
-        if let launchUrl = connectionOptions.urlContexts.first?.url,
-           launchUrl.scheme?.lowercased() == "bantuwarga" {
-            _ = ApplicationDelegateProxy.shared.application(
-                UIApplication.shared,
-                open: launchUrl,
-                options: [:]
-            )
+        if let launchUrl = connectionOptions.urlContexts.first?.url {
+            let scheme = launchUrl.scheme?.lowercased() ?? ""
+            if scheme == "bantuwarga" ||
+                scheme.hasPrefix("com.googleusercontent.apps.") {
+                _ = ApplicationDelegateProxy.shared.application(
+                    UIApplication.shared,
+                    open: launchUrl,
+                    options: [:]
+                )
+            }
         }
 
         window = UIWindow(windowScene: windowScene)
@@ -30,9 +33,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         for context in URLContexts {
-            if context.url.scheme?.lowercased() == "bantuwarga" {
-                // Deep link widget/notifikasi: teruskan langsung ke Capacitor
-                // agar event `appUrlOpen` dan `getLaunchUrl` memicu SOS.
+            let scheme = context.url.scheme?.lowercased() ?? ""
+            if scheme == "bantuwarga" ||
+                scheme.hasPrefix("com.googleusercontent.apps.") {
+                // Deep link widget/notifikasi dan callback Google Sign-In:
+                // teruskan ke Capacitor agar `appUrlOpen` dan `getLaunchUrl`
+                // memicu SOS / menyelesaikan alur autentikasi.
                 _ = ApplicationDelegateProxy.shared.application(
                     UIApplication.shared,
                     open: context.url,

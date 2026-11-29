@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CLIENT_ID</key>
+	<string>1039253302523-43gsurcn7u3gqkjicai5cnnfkcub142o.apps.googleusercontent.com</string>
+	<key>REVERSED_CLIENT_ID</key>
+	<string>com.googleusercontent.apps.1039253302523-43gsurcn7u3gqkjicai5cnnfkcub142o</string>
+	<key>ANDROID_CLIENT_ID</key>
+	<string>1039253302523-in74fumusm11sp2059ctgerfdl81gt1c.apps.googleusercontent.com</string>
+	<key>API_KEY</key>
+	<string>AIzaSyC6aX8QNsUKnsWEI4UKVk8dt-JEQAw8iEA</string>
+	<key>GCM_SENDER_ID</key>
+	<string>1039253302523</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>id.bantuwarga.app</string>
+	<key>PROJECT_ID</key>
+	<string>bantu-warga-73529</string>
+	<key>STORAGE_BUCKET</key>
+	<string>bantu-warga-73529.firebasestorage.app</string>
+	<key>IS_ADS_ENABLED</key>
+	<false></false>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<false></false>
+	<key>IS_APPINVITE_ENABLED</key>
+	<true></true>
+	<key>IS_GCM_ENABLED</key>
+	<true></true>
+	<key>IS_SIGNIN_ENABLED</key>
+	<true></true>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:1039253302523:ios:b0c0a69a7ebd39a12e145e</string>
+</dict>
+</plist>

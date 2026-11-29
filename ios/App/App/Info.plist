@@ -90,6 +90,14 @@
 				<string>bantuwarga</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.googleusercontent.apps.1039253302523-43gsurcn7u3gqkjicai5cnnfkcub142o</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.1039253302523-43gsurcn7u3gqkjicai5cnnfkcub142o</string>
+			</array>
+		</dict>
 	</array>
 </dict>
 </plist>

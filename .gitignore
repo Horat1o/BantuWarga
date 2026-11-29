@@ -24,3 +24,4 @@ apk-latest/
 *.sw?
 
 !android/app/debug.keystore
+!ios/App/App/GoogleService-Info.plist

@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import FirebaseCore
 import UserNotifications
 
 @UIApplicationMain
@@ -8,18 +9,34 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        // GoogleService-Info.plist ikut disalin ke bundle lewat target App.
+        // Konfigurasi eksplisit memastikan Firebase (Auth/Firestore/Google
+        // Sign-In) aktif sebelum WebView & plugin dimuat. Plugin
+        // FirebaseAuthentication juga memiliki fallback configure() bila perlu.
+        if FirebaseApp.app() == nil,
+           Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil {
+            FirebaseApp.configure()
+        }
+
         // Notifikasi lokal deteksi benturan memakai delegate ini agar ketukan
         // notifikasi diteruskan ke Capacitor sebagai deep link SOS.
         UNUserNotificationCenter.current().delegate = self
         return true
     }
 
-    // MARK: - Deep link (bantuwarga://)
+    // MARK: - Deep link (bantuwarga://) & callback Google Sign-In
+
+    /// Skema yang harus diteruskan ke Capacitor agar `appUrlOpen` /
+    /// `getLaunchUrl` bekerja: deep link SOS dan callback OAuth Google.
+    private func shouldForwardToCapacitor(_ url: URL) -> Bool {
+        let scheme = url.scheme?.lowercased() ?? ""
+        return scheme == "bantuwarga" || scheme.hasPrefix("com.googleusercontent.apps.")
+    }
 
     func application(_ app: UIApplication,
                      open url: URL,
                      options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
-        if url.scheme?.lowercased() == "bantuwarga" {
+        if shouldForwardToCapacitor(url) {
             return ApplicationDelegateProxy.shared.application(app, open: url, options: options)
         }
         return false

@@ -20,6 +20,7 @@
 		AA0000000000000000000002 /* BantuWargaWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000013 /* BantuWargaWidget.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		AA0000000000000000000003 /* BantuWargaGuardPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000014 /* BantuWargaGuardPlugin.swift */; };
 		AA0000000000000000000004 /* BantuWargaBridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000015 /* BantuWargaBridgeViewController.swift */; };
+		AA0000000000000000000005 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000016 /* GoogleService-Info.plist */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -63,6 +64,7 @@
 		AA0000000000000000000013 /* BantuWargaWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BantuWargaWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA0000000000000000000014 /* BantuWargaGuardPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BantuWargaGuardPlugin.swift; sourceTree = "<group>"; };
 		AA0000000000000000000015 /* BantuWargaBridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BantuWargaBridgeViewController.swift; sourceTree = "<group>"; };
+		AA0000000000000000000016 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -115,6 +117,7 @@
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
+				AA0000000000000000000016 /* GoogleService-Info.plist */,
 				2FAD9762203C412B000D30F8 /* config.xml */,
 				50B271D01FEDC1A000F3C39B /* public */,
 			);
@@ -226,6 +229,7 @@
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
 				504EC30D1FED79650016851F /* Main.storyboard in Resources */,
+				AA0000000000000000000005 /* GoogleService-Info.plist in Resources */,
 				2FAD9763203C412B000D30F8 /* config.xml in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
