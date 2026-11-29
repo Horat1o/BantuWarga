@@ -15,6 +15,7 @@ import { authService } from '../services/authService';
 import { ExternalActionService } from '../services/externalActionService';
 import { circleService } from '../services/groupRealtimeService';
 import { lockscreenWidgetService } from '../services/lockscreenWidgetService';
+import { SOS_COUNTDOWN_SECONDS } from '../utils/sosTiming';
 
 interface SosCountdownScreenProps {
   source: SosTriggerSource;
@@ -28,7 +29,7 @@ interface SosCountdownScreenProps {
   onOpenWhatsappSettings: () => void;
 }
 
-const INITIAL_SECONDS = 10;
+const INITIAL_SECONDS = SOS_COUNTDOWN_SECONDS;
 
 function formatDurationMs(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));

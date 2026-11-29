@@ -18,6 +18,7 @@ import {
 import { isIncidentActive, type EmergencyIncident } from '../models/emergencyIncident';
 import type { UserProfile } from '../models/userProfile';
 import { ExternalActionService } from '../services/externalActionService';
+import { SOS_COUNTDOWN_SECONDS } from '../utils/sosTiming';
 
 interface EmergencyDirectoryScreenProps {
   userProfile: UserProfile;
@@ -122,7 +123,7 @@ export function EmergencyDirectoryScreen({
               aria-label={
                 isSosActive
                   ? 'Buka Panel SOS Aktif'
-                  : 'Picu One-Tap SOS Countdown 10 Detik'
+                  : `Picu SOS Countdown ${SOS_COUNTDOWN_SECONDS} Detik`
               }
               className="relative w-44 h-44 rounded-full bg-red-600 hover:bg-red-700 active:scale-95 text-white shadow-xl shadow-red-600/30 flex flex-col items-center justify-center cursor-pointer transition-all"
             >
@@ -130,7 +131,9 @@ export function EmergencyDirectoryScreen({
                 SOS
               </span>
               <span className="mt-2 text-[11px] font-bold uppercase tracking-widest text-red-100">
-                {isSosActive ? 'PANEL AKTIF' : 'TAP · 10 DETIK'}
+                {isSosActive
+                  ? 'PANEL AKTIF'
+                  : `TAP · ${SOS_COUNTDOWN_SECONDS} DETIK`}
               </span>
             </button>
           </div>
@@ -138,7 +141,7 @@ export function EmergencyDirectoryScreen({
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {isSosActive
               ? 'Status darurat sedang aktif. Ketuk tombol SOS untuk melihat panel insiden.'
-              : 'Ketuk tombol bulat SOS untuk memulai hitung mundur darurat 10 detik.'}
+              : `Ketuk tombol bulat SOS untuk memulai hitung mundur darurat ${SOS_COUNTDOWN_SECONDS} detik.`}
           </p>
         </div>
 

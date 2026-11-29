@@ -594,7 +594,7 @@ export function ProfileMedicalIdScreen({
               </h3>
               <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                 {isInstalled
-                  ? 'Aplikasi terpasang! Tekan lama ikon BantuWarga di layar utama HP Anda dan pilih shortcut "Darurat SOS" untuk langsung memicu hitung mundur 10 detik.'
+                  ? 'Aplikasi terpasang! Tekan lama ikon BantuWarga di layar utama HP Anda dan pilih shortcut "Darurat SOS" untuk langsung memicu hitung mundur 5 detik.'
                   : 'Tambahkan ikon BantuWarga ke layar utama HP Android/iOS untuk akses cepat shortcut "Darurat SOS" kapan saja.'}
               </p>
             </div>

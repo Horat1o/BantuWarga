@@ -54,7 +54,7 @@ export default defineConfig({
             name: 'Darurat SOS',
             short_name: 'SOS',
             description:
-              'Picu hitung mundur SOS 10 detik langsung dari layar utama',
+              'Picu hitung mundur SOS 5 detik langsung dari layar utama',
             url: '/?sos=1#sos',
             icons: [
               {
