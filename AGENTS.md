@@ -20,19 +20,22 @@ Semua aturan di bawah bersifat **wajib** kecuali ditandai sebagai saran.
 | Haptics | `@capacitor/haptics@^8` (fallback `navigator.vibrate` di web) |
 | Notifikasi | `@capacitor/local-notifications@^8` (channel `bantuwarga-alerts-v2`, suara `res/raw/bantuwarga_alert.wav`) |
 | Deep link | `@capacitor/app@^8` (skema `bantuwarga://`) |
-| Lokasi latar belakang | Plugin lokal `BantuWargaGuard` + `BantuWargaGuardService` (Foreground Service, Android) |
-| iOS | `@capacitor/ios@^8`, proyek `ios/` (build `.ipa` di macOS/Xcode) |
+| Lokasi latar belakang | Plugin lokal `BantuWargaGuard` (Foreground Service Android; CoreLocation + CoreMotion iOS) |
+| iOS | `@capacitor/ios@^8`, proyek `ios/` (SPM + WidgetKit; build `.ipa` di CI/macOS) |
 
 Struktur sumber: `src/components`, `src/screens`, `src/services`, `src/models`, `src/hooks`, `src/utils`, `src/data`.
 Konfigurasi mobile berada di `android/`, konfigurasi web di `capacitor.config.ts` dan `vite.config.ts`.
 
-**Widget & deep link.** Widget SOS layar utama ada di
+**Widget & deep link.** Widget SOS layar utama Android ada di
 `android/app/src/main/java/id/bantuwarga/app/BantuWargaWidgetProvider.java`, dengan tata letak
-`res/layout/widget_bantuwarga.xml` dan info `res/xml/bantuwarga_widget_info.xml`. Widget membuka
-`bantuwarga://open/?sos=1`; kontrak parameter ini dibaca oleh `extractAndCleanSosDeepLink` di
-`src/utils/sosBeaconHelpers.ts` (`sos=1` atau hash `#sos`) dan diteruskan `src/App.tsx` lewat
-listener `appUrlOpen`. Setiap perubahan alur SOS harus lewat `src/utils/sosTiming.ts`
-(`SOS_COUNTDOWN_SECONDS`, `SOS_HOLD_MS`) — jangan menulis angka hitung mundur sebagai literal.
+`res/layout/widget_bantuwarga.xml` dan info `res/xml/bantuwarga_widget_info.xml`. Padanan iOS ada di
+`ios/App/BantuWargaWidget/BantuWargaWidget.swift` (target ekstensi `BantuWargaWidget` di
+`ios/App/App.xcodeproj`) dan memakai `widgetURL(URL(string: "bantuwarga://open/?sos=1")!)`.
+Widget membuka `bantuwarga://open/?sos=1`; kontrak parameter ini dibaca oleh
+`extractAndCleanSosDeepLink` di `src/utils/sosBeaconHelpers.ts` (`sos=1` atau hash `#sos`) dan
+diteruskan `src/App.tsx` lewat listener `appUrlOpen` / `getLaunchUrl`. Setiap perubahan alur SOS
+harus lewat `src/utils/sosTiming.ts` (`SOS_COUNTDOWN_SECONDS`, `SOS_HOLD_MS`) — jangan menulis angka
+hitung mundur sebagai literal.
 
 **Panduan pengguna.** Seluruh teks tur, bantuan kontekstual, checklist kesiapan, dan FAQ berada di
 `src/utils/onboardingGuide.ts`; jangan menduplikasi teks di komponen. Status "tur sudah pernah
@@ -45,40 +48,70 @@ menambah beban render peta.
 (`android/app/src/main/java/id/bantuwarga/app/nativebridge/`) membungkus `BantuWargaGuardService`
 yang berjalan sebagai Foreground Service bertipe `location`. Plugin didaftarkan di `MainActivity`
 sebelum `super.onCreate`. Kontrak API-nya ada di `src/services/nativeBridge.ts`, dan
-`locationTrackerService` memakai jalur native saat `Capacitor.isNativePlatform()` (fallback ke
+`locationTrackerService` memakai jalur native saat `nativeBridge.isAvailable()` (fallback ke
 `navigator.geolocation` di web). `stopTracking({ keepNativeRunning: true })` dipakai ketika
 `preferences.shareLocation24x7` aktif agar layanan tidak berhenti saat layar mati. Kanal notifikasi
 `bantuwarga-alerts-v2` sengaja memakai id baru (channel Android tidak bisa diubah setelah dibuat);
-jangan menurunkan id-nya kembali ke `bantuwarga-alerts`.
+jangan menurunkan id-nya kembali ke `bantuwarga-alerts`. Di iOS plugin yang sama memakai
+`CLLocationManager` + `CMMotionManager` (lihat bagian iOS).
 
 **Wizard izin awal.** `src/hooks/usePermissionWizard.ts` + `src/components/PermissionWizard.tsx`
 menjalankan urutan wajib **lokasi depan → lokasi sepanjang waktu → notifikasi → uji getaran →
-pengecualian optimasi baterai**, satu dialog per langkah dan selalu `await` sebelum lanjut. Teks tiap
-langkah ada di
-`src/utils/permissionGuide.ts`. Penanda `first_launch_permissions_requested`
-(`src/utils/permissionWizardStorage.ts`) membuat wizard hanya muncul sekali; tombol
-"Aktifkan Semua Izin" di Profil memicunya ulang. Di `GroupMapScreen` urutannya: wizard izin dulu,
-baru tur panduan (`useOnboardingTour({ autoStart: false })`). Jangan memindahkan permintaan izin ke
-dalam satu `Promise.all`.
+pengecualian optimasi baterai (Android) / verifikasi "Always" + Background App Refresh (iOS)**, satu
+dialog per langkah dan selalu `await` sebelum lanjut. Teks tiap langkah ada di
+`src/utils/permissionGuide.ts` (`NATIVE_PERMISSION_STEPS`, `IOS_PERMISSION_STEPS`,
+`WEB_PERMISSION_STEPS`, dipilih lewat `getPermissionSteps(platform)`). Penanda
+`first_launch_permissions_requested` (`src/utils/permissionWizardStorage.ts`) membuat wizard hanya
+muncul sekali; tombol "Aktifkan Semua Izin" di Profil memicunya ulang. Di `GroupMapScreen` urutannya:
+wizard izin dulu, baru tur panduan (`useOnboardingTour({ autoStart: false })`). Jangan memindahkan
+permintaan izin ke dalam satu `Promise.all`.
 
 **Deteksi benturan latar belakang.** `BantuWargaGuardService` juga mendengarkan akselerometer
 (`Sensor.TYPE_ACCELEROMETER`) sesuai preferensi `fall_enabled` / `fall_sensitivity_g` di
 SharedPreferences `bantuwarga_guard`. Saat benturan terdeteksi, layanan menyimpan
 `pending_impact_at`, memposting notifikasi kanal `bantuwarga-impact`, dan mengirim event `impact` ke
-web (bila proses hidup). Di web, `nativeBridge.consumePendingImpact()` dipanggil saat layar utama
-tampil atau kembali aktif untuk melanjutkan hitung mundur `SOS_COUNTDOWN_SECONDS`. Deep link
+web (bila proses hidup). Di iOS, `BantuWargaGuardPlugin.swift` melakukan hal setara dengan
+`CMMotionManager` (interval 0,05 dtk, cooldown 4 dtk) dan `UserDefaults`; notifikasi lokal 0,5 dtk
+membawa payload `bantuwarga://open/?sos=1&source=fall`. Di web,
+`nativeBridge.consumePendingImpact()` dipanggil saat layar utama tampil atau kembali aktif untuk
+melanjutkan hitung mundur `SOS_COUNTDOWN_SECONDS`; `fallDetectionService` menangani event `impact`
+iOS dan Android tetap memakai listener di `GroupMapScreen`. Deep link
 `bantuwarga://open/?sos=1&source=fall` dipakai agar SOS dari notifikasi memakai sumber
 `SosTriggerSource.fallDetector`.
 
-**iOS.** Proyek iOS ada di `ios/` (dibuat dengan `npx cap add ios`) dan **tidak** memakai plugin
-Guard — `nativeBridge.isAvailable()` hanya true di Android, sisanya jatuh ke plugin Capacitor resmi
-(Haptics, LocalNotifications, App) plus `navigator.geolocation`. Izin lokasi & mode latar belakang
-dideklarasikan di `ios/App/App/Info.plist` (`NSLocationWhenInUseUsageDescription`,
-`NSLocationAlwaysAndWhenInUseUsageDescription`, `NSLocationAlwaysUsageDescription`,
-`UIBackgroundModes: location`), dan skema deep link `bantuwarga` terdaftar di `CFBundleURLTypes`.
-Sinkronisasi aset cukup `npx cap sync ios` (di Windows hanya menyalin aset dan menulis
-`Package.swift`). Build, signing, dan arsip `.ipa` penuh **wajib di macOS dengan Xcode**:
-`npx cap open ios` → atur Team signing → Product → Archive. CI hanya membangun APK Android.
+**iOS.** Proyek iOS ada di `ios/` (Capacitor 8 memakai Swift Package Manager lewat
+`ios/App/CapApp-SPM/Package.swift`, bukan CocoaPods).
+
+- Plugin native: `ios/App/App/BantuWargaGuardPlugin.swift` (`CAPPlugin` + `CAPBridgedPlugin`,
+  `jsName = "BantuWargaGuard"`) berisi lokasi latar belakang (`CLLocationManager`,
+  `allowsBackgroundLocationUpdates = true`, `pausesLocationUpdatesAutomatically = false`,
+  `desiredAccuracy = kCLLocationAccuracyBest`), deteksi benturan (`CMMotionManager`,
+  `accelerometerUpdateInterval = 0.05`), getaran, penyimpanan `pending_impact_at` di `UserDefaults`,
+  dan notifikasi lokal 0,5 detik dengan payload `bantuwarga://open/?sos=1&source=fall`.
+- Registrasi: `ios/App/App/BantuWargaBridgeViewController.swift` (subclass
+  `CAPBridgeViewController`) memanggil `bridge?.registerPluginInstance(...)` di `capacitorDidLoad()`;
+  kelas itu dipakai `SceneDelegate` dan `Main.storyboard`. Jangan mengandalkan
+  `capacitor.config.json` karena file itu ditulis ulang oleh `npx cap sync ios`.
+- Izin & mode latar belakang ada di `ios/App/App/Info.plist`: `NSMotionUsageDescription`,
+  `NSLocationWhenInUseUsageDescription`, `NSLocationAlwaysAndWhenInUseUsageDescription`,
+  `NSLocationAlwaysUsageDescription`, `UIBackgroundModes` (`location`, `fetch`,
+  `remote-notification`), dan `CFBundleURLTypes` (`bantuwarga`).
+- Deep link: `SceneDelegate` meneruskan URL `bantuwarga://` ke
+  `ApplicationDelegateProxy.shared` (sehingga `appUrlOpen` + `getLaunchUrl` memicu SOS), dan
+  `AppDelegate` menjadi `UNUserNotificationCenterDelegate` untuk notifikasi benturan.
+- Widget: ekstensi WidgetKit `BantuWargaWidget` (`ios/App/BantuWargaWidget/`) dengan
+  `.widgetURL(URL(string: "bantuwarga://open/?sos=1")!)`.
+- Firebase iOS: Google Sign-In native membutuhkan `ios/App/App/GoogleService-Info.plist` dari
+  Firebase Console (belum ada di repo). Tanpa file itu plugin authentication hanya mencatat
+  peringatan; build tetap lulus. Jangan mengarang nilai `GOOGLE_APP_ID`/`CLIENT_ID` iOS.
+- `src/` memakai platform yang sama: `nativeBridge.isIosNative()` mengaktifkan jalur native,
+  `usePermissionWizard` memakai `IOS_PERMISSION_STEPS` (lokasi → selalu → notifikasi → getaran →
+  verifikasi "Always" + Background App Refresh), dan `fallDetectionService` memulihkan
+  `consumePendingImpact()` saat aplikasi kembali aktif.
+- Sinkronisasi aset: `npx cap sync ios` (di Windows hanya menyalin aset dan menulis
+  `Package.swift`). Build `.ipa` penuh **wajib di macOS dengan Xcode**:
+  `npx cap open ios` → atur Team signing → Product → Archive. CI juga membangun `.ipa` unsigned
+  lewat `.github/workflows/build-ios.yml` (lihat bagian Workflow).
 
 **Aturan:** Jangan menaikkan versi mayor Capacitor, Firebase, atau plugin authentication tanpa
 pembahasan eksplisit. `@capacitor-firebase/authentication` 8.x dipasangkan dengan Capacitor 8 dan
@@ -174,14 +207,28 @@ Aturan yang mengikat:
 
 **Workflow & Monitoring**
 
-- Workflow CI: **`.github/workflows/build-apk.yml`** (`Build Android Debug APK`), dipicu oleh push ke
-  `main` dan `workflow_dispatch`.
+- Workflow CI:
+  - **`.github/workflows/build-apk.yml`** (`Build Android Debug APK`) — artefak
+    `BantuWarga-debug-apk` (`app-debug.apk`).
+  - **`.github/workflows/build-ios.yml`** (`Build iOS Unsigned IPA`) — `runs-on: macos-latest`,
+    `xcodebuild -sdk iphoneos -configuration Release` dengan
+    `CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""`, lalu mengemas
+    `App.app` menjadi `Payload/` + `BantuWarga-ios-unsigned.ipa` (artefak
+    `BantuWarga-ios-unsigned-ipa`).
+  - Keduanya dipicu oleh push ke `main` dan `workflow_dispatch`.
 - Pantau status build dengan **`gh` CLI**, bukan dengan membuka browser:
 
   ```bash
   gh run list --limit 2
   gh run watch <run-id> --exit-status
   gh run view <run-id> --log-failed
+  ```
+
+- Unduh artefak dari UI GitHub Actions (halaman run → *Artifacts*) atau lewat CLI:
+
+  ```bash
+  gh run download <run-id> -n BantuWarga-debug-apk
+  gh run download <run-id> -n BantuWarga-ios-unsigned-ipa
   ```
 
 - Workflow mengandalkan repository secrets `VITE_FIREBASE_*`. Jangan menulis nilai rahasia ke file
@@ -206,6 +253,7 @@ npm run dev                 # Vite dev server, port 3000
 npm run build               # tsc -b && vite build
 npm run lint                # eslint
 npx cap sync android        # sinkronisasi web build -> proyek Android
+npx cap sync ios            # sinkronisasi web build -> proyek iOS (SPM + widget)
 ```
 
 Verifikasi cepat lingkungan kerja:
@@ -227,4 +275,7 @@ gh run list --limit 2  # status workflow terakhir
 4. `android/app/build.gradle` dan `android/app/google-services.json` tetap sinkron.
 5. `src/services/authService.ts` masih memakai `Capacitor.isNativePlatform()` +
    `signInWithGoogle({ useCredentialManager: false })`.
-6. `git status -s` ditinjau; belum ada commit/push tanpa konfirmasi pengguna.
+6. Jalur iOS tetap utuh: `ios/App/App/BantuWargaGuardPlugin.swift` + `BantuWargaBridgeViewController`
+   terdaftar, `Info.plist` memuat izin lokasi/gerak + `UIBackgroundModes`, target `BantuWargaWidget`
+   ada, dan `npx cap sync ios` lulus.
+7. `git status -s` ditinjau; belum ada commit/push tanpa konfirmasi pengguna.
