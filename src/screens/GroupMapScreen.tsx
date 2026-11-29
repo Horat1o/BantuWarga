@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -80,6 +87,16 @@ interface GroupMapScreenProps {
 
 const HOUR_MS = 60 * 60 * 1000;
 
+/** Tinggi sheet anggota Circle saat terlipat (piksel). */
+const SHEET_COLLAPSED_PX: number = 196;
+/** Titik snap tengah & penuh, sebagai rasio tinggi area peta. */
+const SHEET_HALF_RATIO = 0.54;
+const SHEET_FULL_RATIO = 0.88;
+/** Sisakan ruang di atas agar peta & tombol atas tetap terlihat. */
+const SHEET_MAX_TOP_GAP_PX = 72;
+/** Ambang gerak (piksel) sebelum sentuhan dianggap drag, bukan tap. */
+const SHEET_DRAG_THRESHOLD_PX = 4;
+
 function formatClockHHMM(iso: string): string {
   const d = new Date(iso);
   return `${d.getHours().toString().padStart(2, '0')}:${d
@@ -160,7 +177,15 @@ export function GroupMapScreen({
     [],
   );
 
-  const [isSheetExpanded, setIsSheetExpanded] = useState(false);
+  const [sheetHeight, setSheetHeight] = useState(SHEET_COLLAPSED_PX);
+  const [isSheetDragging, setIsSheetDragging] = useState(false);
+  const [sheetAreaHeight, setSheetAreaHeight] = useState(0);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const sheetDragRef = useRef<{
+    startY: number;
+    startHeight: number;
+    moved: boolean;
+  } | null>(null);
   const [showAddPersonSheet, setShowAddPersonSheet] = useState(false);
   const [showCircleSwitcherSheet, setShowCircleSwitcherSheet] = useState(false);
   const [detailMember, setDetailMember] = useState<MemberLocation | null>(null);
@@ -183,6 +208,112 @@ export function GroupMapScreen({
     setSelectedTabIndex(2);
     setWaSettingsScrollNonce((n) => n + 1);
   }, []);
+
+  // ---- Sheet anggota Circle: geser (drag) dengan tiga titik snap ----
+
+  const sheetSnapPoints = useMemo(() => {
+    const area = sheetAreaHeight > 0 ? sheetAreaHeight : 640;
+    const min = SHEET_COLLAPSED_PX;
+    const max = Math.max(min + 40, area - SHEET_MAX_TOP_GAP_PX);
+    const half = Math.min(max, Math.max(min, area * SHEET_HALF_RATIO));
+    const full = Math.min(max, Math.max(half, area * SHEET_FULL_RATIO));
+    return [min, Math.round(half), Math.round(full)] as const;
+  }, [sheetAreaHeight]);
+
+  const isSheetExpanded = sheetHeight > SHEET_COLLAPSED_PX + 24;
+
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+    const update = () => setSheetAreaHeight(el.clientHeight);
+    update();
+
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', update);
+      return () => window.removeEventListener('resize', update);
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const snapSheetToNearest = useCallback(
+    (height: number) => {
+      let best = sheetSnapPoints[0];
+      let bestDistance = Math.abs(height - best);
+      for (const point of sheetSnapPoints) {
+        const distance = Math.abs(height - point);
+        if (distance < bestDistance) {
+          best = point;
+          bestDistance = distance;
+        }
+      }
+      setSheetHeight(best);
+    },
+    [sheetSnapPoints],
+  );
+
+  const toggleSheetSize = useCallback(() => {
+    setSheetHeight((current) =>
+      current > SHEET_COLLAPSED_PX + 24
+        ? sheetSnapPoints[0]
+        : sheetSnapPoints[1],
+    );
+  }, [sheetSnapPoints]);
+
+  const handleSheetDragStart = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      sheetDragRef.current = {
+        startY: event.clientY,
+        startHeight: sheetHeight,
+        moved: false,
+      };
+      setIsSheetDragging(true);
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    },
+    [sheetHeight],
+  );
+
+  const handleSheetDragMove = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      const drag = sheetDragRef.current;
+      if (!drag) return;
+      const deltaY = event.clientY - drag.startY;
+      if (Math.abs(deltaY) > SHEET_DRAG_THRESHOLD_PX) {
+        drag.moved = true;
+      }
+      const area = sheetAreaHeight > 0 ? sheetAreaHeight : 640;
+      const max = Math.max(
+        SHEET_COLLAPSED_PX + 40,
+        area - SHEET_MAX_TOP_GAP_PX,
+      );
+      const next = Math.min(
+        max,
+        Math.max(SHEET_COLLAPSED_PX, drag.startHeight - deltaY),
+      );
+      setSheetHeight(Math.round(next));
+    },
+    [sheetAreaHeight],
+  );
+
+  const handleSheetDragEnd = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      const drag = sheetDragRef.current;
+      sheetDragRef.current = null;
+      setIsSheetDragging(false);
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      if (!drag) return;
+      if (!drag.moved) {
+        // Ketukan pada gagang: perilaku lama (buka/tutup) tetap dipertahankan.
+        toggleSheetSize();
+        return;
+      }
+      snapSheetToNearest(sheetHeight);
+    },
+    [sheetHeight, snapSheetToNearest, toggleSheetSize],
+  );
 
   const currentLatRef = useRef(currentLat);
   currentLatRef.current = currentLat;
@@ -561,7 +692,7 @@ export function GroupMapScreen({
 
   return (
     <div className="h-screen w-full flex flex-col bg-slate-50 dark:bg-slate-950 overflow-hidden transition-colors">
-      <main className="flex-1 min-h-0 relative">
+      <main ref={mainRef} className="flex-1 min-h-0 relative">
         {selectedTabIndex === 0 && !hasActiveCircle && (
           <div className="w-full h-full flex flex-col">
             {nearestNearbySos && (
@@ -992,9 +1123,13 @@ export function GroupMapScreen({
             {/* Community 300m Alert Card (fallback) */}
             {showCommunityAlert && communityAlert && (
               <div
-                className={`absolute left-3 right-3 z-20 max-w-2xl mx-auto transition-all ${
-                  isSheetExpanded ? 'bottom-[56%]' : 'bottom-[216px]'
-                }`}
+                className="absolute left-3 right-3 z-20 max-w-2xl mx-auto"
+                style={{
+                  bottom: `${sheetHeight + 16}px`,
+                  transition: isSheetDragging
+                    ? 'none'
+                    : 'bottom 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
               >
                 <div className="p-3.5 bg-red-600 text-white rounded-[14px] shadow-xl border border-red-400/70 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
@@ -1065,26 +1200,53 @@ export function GroupMapScreen({
               title="Tambah Anggota ke Circle"
               aria-label="Tambah Anggota ke Circle"
               onClick={() => setShowAddPersonSheet(true)}
-              className={`absolute right-4 z-20 w-13 h-13 rounded-2xl bg-slate-900 dark:bg-slate-900 hover:bg-slate-800 dark:hover:bg-slate-800 text-white dark:text-slate-100 border border-transparent dark:border-slate-700 shadow-lg flex items-center justify-center cursor-pointer transition-all ${
-                isSheetExpanded ? 'bottom-[56%]' : 'bottom-[212px]'
-              }`}
+              className="absolute right-4 z-20 w-13 h-13 rounded-2xl bg-slate-900 dark:bg-slate-900 hover:bg-slate-800 dark:hover:bg-slate-800 text-white dark:text-slate-100 border border-transparent dark:border-slate-700 shadow-lg flex items-center justify-center cursor-pointer"
+              style={{
+                bottom: `${sheetHeight + 16}px`,
+                transition: isSheetDragging
+                  ? 'none'
+                  : 'bottom 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
             >
               <Plus className="w-6 h-6" />
             </button>
 
             {/* Bottom Member Sheet */}
             <div
-              className={`absolute bottom-0 left-0 right-0 z-20 bg-white dark:bg-slate-900 border-t border-slate-200/70 dark:border-slate-800 rounded-t-[22px] shadow-[0_-4px_20px_rgba(15,23,42,0.12)] flex flex-col transition-all duration-200 ${
-                isSheetExpanded ? 'h-[54%]' : 'h-[196px]'
-              }`}
+              className="absolute bottom-0 left-0 right-0 z-20 bg-white dark:bg-slate-900 border-t border-slate-200/70 dark:border-slate-800 rounded-t-[22px] shadow-[0_-4px_20px_rgba(15,23,42,0.12)] flex flex-col"
+              style={{
+                height: `${sheetHeight}px`,
+                transition: isSheetDragging
+                  ? 'none'
+                  : 'height 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
             >
               <button
                 type="button"
-                onClick={() => setIsSheetExpanded((v) => !v)}
-                className="w-full pt-2.5 pb-1.5 flex flex-col items-center cursor-pointer shrink-0"
-                aria-label={isSheetExpanded ? 'Perkecil daftar' : 'Perluas daftar'}
+                onPointerDown={handleSheetDragStart}
+                onPointerMove={handleSheetDragMove}
+                onPointerUp={handleSheetDragEnd}
+                onPointerCancel={handleSheetDragEnd}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    toggleSheetSize();
+                  }
+                }}
+                className="w-full pt-3 pb-2 flex flex-col items-center cursor-grab active:cursor-grabbing touch-none shrink-0"
+                aria-label={
+                  isSheetExpanded
+                    ? 'Tarik ke bawah untuk memperkecil daftar anggota, atau tekan untuk melipat'
+                    : 'Tarik ke atas untuk memperbesar daftar anggota, atau tekan untuk membuka'
+                }
               >
-                <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+                <span
+                  className={`w-10 rounded-full transition-colors ${
+                    isSheetDragging
+                      ? 'h-1.5 bg-slate-500 dark:bg-slate-400'
+                      : 'h-1 bg-slate-300 dark:bg-slate-700'
+                  }`}
+                />
               </button>
 
               <div className="px-4 pb-2 flex items-center justify-between gap-2 shrink-0 max-w-2xl w-full mx-auto">
@@ -1094,7 +1256,7 @@ export function GroupMapScreen({
                   </h3>
                   <button
                     type="button"
-                    onClick={() => setIsSheetExpanded((v) => !v)}
+                    onClick={toggleSheetSize}
                     className="p-1 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                     aria-label="Toggle ukuran panel"
                   >
