@@ -14,8 +14,18 @@ Aplikasi web keselamatan pribadi, pemantauan Circle 24/7, dan respons darurat ko
 ## Menjalankan Aplikasi
 
 ```bash
-npm install
+npm ci --legacy-peer-deps
 npm run dev
 ```
 
 Aplikasi berjalan pada port `3000` (`http://localhost:3000`).
+
+## Build Android & iOS
+
+- **APK Android** dibangun otomatis oleh GitHub Actions (`.github/workflows/build-apk.yml`) pada
+  setiap push ke `main`, memakai keystore debug permanen `android/app/debug.keystore`.
+  Sinkronisasi manual: `npm run build && npx cap sync android`.
+- **iOS** memakai proyek Capacitor di `ios/`. Sinkronisasi aset: `npx cap sync ios`.
+  Build, signing, dan arsip `.ipa` **wajib dijalankan di macOS dengan Xcode**
+  (`npx cap open ios` → atur Team signing → Product → Archive). CI repositori ini hanya
+  membangun APK Android.

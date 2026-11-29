@@ -20,7 +20,8 @@ Semua aturan di bawah bersifat **wajib** kecuali ditandai sebagai saran.
 | Haptics | `@capacitor/haptics@^8` (fallback `navigator.vibrate` di web) |
 | Notifikasi | `@capacitor/local-notifications@^8` (channel `bantuwarga-alerts-v2`, suara `res/raw/bantuwarga_alert.wav`) |
 | Deep link | `@capacitor/app@^8` (skema `bantuwarga://`) |
-| Lokasi latar belakang | Plugin lokal `BantuWargaGuard` + `BantuWargaGuardService` (Foreground Service) |
+| Lokasi latar belakang | Plugin lokal `BantuWargaGuard` + `BantuWargaGuardService` (Foreground Service, Android) |
+| iOS | `@capacitor/ios@^8`, proyek `ios/` (build `.ipa` di macOS/Xcode) |
 
 Struktur sumber: `src/components`, `src/screens`, `src/services`, `src/models`, `src/hooks`, `src/utils`, `src/data`.
 Konfigurasi mobile berada di `android/`, konfigurasi web di `capacitor.config.ts` dan `vite.config.ts`.
@@ -51,13 +52,33 @@ sebelum `super.onCreate`. Kontrak API-nya ada di `src/services/nativeBridge.ts`,
 jangan menurunkan id-nya kembali ke `bantuwarga-alerts`.
 
 **Wizard izin awal.** `src/hooks/usePermissionWizard.ts` + `src/components/PermissionWizard.tsx`
-menjalankan urutan wajib **lokasi depan → lokasi sepanjang waktu → notifikasi → pengecualian optimasi
-baterai**, satu dialog per langkah dan selalu `await` sebelum lanjut. Teks tiap langkah ada di
+menjalankan urutan wajib **lokasi depan → lokasi sepanjang waktu → notifikasi → uji getaran →
+pengecualian optimasi baterai**, satu dialog per langkah dan selalu `await` sebelum lanjut. Teks tiap
+langkah ada di
 `src/utils/permissionGuide.ts`. Penanda `first_launch_permissions_requested`
 (`src/utils/permissionWizardStorage.ts`) membuat wizard hanya muncul sekali; tombol
 "Aktifkan Semua Izin" di Profil memicunya ulang. Di `GroupMapScreen` urutannya: wizard izin dulu,
 baru tur panduan (`useOnboardingTour({ autoStart: false })`). Jangan memindahkan permintaan izin ke
 dalam satu `Promise.all`.
+
+**Deteksi benturan latar belakang.** `BantuWargaGuardService` juga mendengarkan akselerometer
+(`Sensor.TYPE_ACCELEROMETER`) sesuai preferensi `fall_enabled` / `fall_sensitivity_g` di
+SharedPreferences `bantuwarga_guard`. Saat benturan terdeteksi, layanan menyimpan
+`pending_impact_at`, memposting notifikasi kanal `bantuwarga-impact`, dan mengirim event `impact` ke
+web (bila proses hidup). Di web, `nativeBridge.consumePendingImpact()` dipanggil saat layar utama
+tampil atau kembali aktif untuk melanjutkan hitung mundur `SOS_COUNTDOWN_SECONDS`. Deep link
+`bantuwarga://open/?sos=1&source=fall` dipakai agar SOS dari notifikasi memakai sumber
+`SosTriggerSource.fallDetector`.
+
+**iOS.** Proyek iOS ada di `ios/` (dibuat dengan `npx cap add ios`) dan **tidak** memakai plugin
+Guard — `nativeBridge.isAvailable()` hanya true di Android, sisanya jatuh ke plugin Capacitor resmi
+(Haptics, LocalNotifications, App) plus `navigator.geolocation`. Izin lokasi & mode latar belakang
+dideklarasikan di `ios/App/App/Info.plist` (`NSLocationWhenInUseUsageDescription`,
+`NSLocationAlwaysAndWhenInUseUsageDescription`, `NSLocationAlwaysUsageDescription`,
+`UIBackgroundModes: location`), dan skema deep link `bantuwarga` terdaftar di `CFBundleURLTypes`.
+Sinkronisasi aset cukup `npx cap sync ios` (di Windows hanya menyalin aset dan menulis
+`Package.swift`). Build, signing, dan arsip `.ipa` penuh **wajib di macOS dengan Xcode**:
+`npx cap open ios` → atur Team signing → Product → Archive. CI hanya membangun APK Android.
 
 **Aturan:** Jangan menaikkan versi mayor Capacitor, Firebase, atau plugin authentication tanpa
 pembahasan eksplisit. `@capacitor-firebase/authentication` 8.x dipasangkan dengan Capacitor 8 dan
