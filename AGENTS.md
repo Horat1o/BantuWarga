@@ -96,14 +96,19 @@ iOS dan Android tetap memakai listener di `GroupMapScreen`. Deep link
   `NSLocationWhenInUseUsageDescription`, `NSLocationAlwaysAndWhenInUseUsageDescription`,
   `NSLocationAlwaysUsageDescription`, `UIBackgroundModes` (`location`, `fetch`,
   `remote-notification`), dan `CFBundleURLTypes` (`bantuwarga`).
-- Deep link: `SceneDelegate` meneruskan URL `bantuwarga://` ke
-  `ApplicationDelegateProxy.shared` (sehingga `appUrlOpen` + `getLaunchUrl` memicu SOS), dan
-  `AppDelegate` menjadi `UNUserNotificationCenterDelegate` untuk notifikasi benturan.
+- Deep link: `SceneDelegate` meneruskan URL `bantuwarga://` **dan callback OAuth Google**
+  (`com.googleusercontent.apps.…`) ke `ApplicationDelegateProxy.shared` (sehingga `appUrlOpen` +
+  `getLaunchUrl` memicu SOS / menyelesaikan autentikasi), dan `AppDelegate` menjadi
+  `UNUserNotificationCenterDelegate` untuk notifikasi benturan.
 - Widget: ekstensi WidgetKit `BantuWargaWidget` (`ios/App/BantuWargaWidget/`) dengan
   `.widgetURL(URL(string: "bantuwarga://open/?sos=1")!)`.
-- Firebase iOS: Google Sign-In native membutuhkan `ios/App/App/GoogleService-Info.plist` dari
-  Firebase Console (belum ada di repo). Tanpa file itu plugin authentication hanya mencatat
-  peringatan; build tetap lulus. Jangan mengarang nilai `GOOGLE_APP_ID`/`CLIENT_ID` iOS.
+- Firebase iOS: `ios/App/App/GoogleService-Info.plist` (project `bantu-warga-73529`, bundle
+  `id.bantuwarga.app`) **wajib** terdaftar di `PBXResourcesBuildPhase` target `App` agar tersalin ke
+  bundle. `AppDelegate.swift` memanggil `FirebaseApp.configure()` secara eksplisit (plugin
+  FirebaseAuthentication tetap punya fallback). Skema `REVERSED_CLIENT_ID`
+  (`com.googleusercontent.apps.…`) harus ada di `CFBundleURLTypes` `Info.plist` di samping
+  `bantuwarga`, dan URL callback OAuth diteruskan ke `ApplicationDelegateProxy`. Jangan mengarang
+  atau mengganti nilai `GOOGLE_APP_ID`/`CLIENT_ID`; ambil dari Firebase Console.
 - `src/` memakai platform yang sama: `nativeBridge.isIosNative()` mengaktifkan jalur native,
   `usePermissionWizard` memakai `IOS_PERMISSION_STEPS` (lokasi → selalu → notifikasi → getaran →
   verifikasi "Always" + Background App Refresh), dan `fallDetectionService` memulihkan
@@ -277,5 +282,6 @@ gh run list --limit 2  # status workflow terakhir
    `signInWithGoogle({ useCredentialManager: false })`.
 6. Jalur iOS tetap utuh: `ios/App/App/BantuWargaGuardPlugin.swift` + `BantuWargaBridgeViewController`
    terdaftar, `Info.plist` memuat izin lokasi/gerak + `UIBackgroundModes`, target `BantuWargaWidget`
-   ada, dan `npx cap sync ios` lulus.
+   ada, `GoogleService-Info.plist` terdaftar di Resources target `App` + skema
+   `REVERSED_CLIENT_ID` ada di `CFBundleURLTypes`, dan `npx cap sync ios` lulus.
 7. `git status -s` ditinjau; belum ada commit/push tanpa konfirmasi pengguna.

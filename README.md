@@ -58,12 +58,14 @@ CocoaPods.
 - **Widget layar utama**: ekstensi WidgetKit `BantuWargaWidget`
   (`ios/App/BantuWargaWidget/BantuWargaWidget.swift`, target di `ios/App/App.xcodeproj`) dengan
   `.widgetURL(URL(string: "bantuwarga://open/?sos=1")!)`.
-- **Deep link**: `SceneDelegate` meneruskan `bantuwarga://` ke `ApplicationDelegateProxy`, dan
-  `AppDelegate` menjadi `UNUserNotificationCenterDelegate` untuk ketukan notifikasi; `appUrlOpen` /
-  `getLaunchUrl` di `src/App.tsx` langsung memicu SOS.
-- **Catatan Firebase iOS**: Google Sign-In native memerlukan `ios/App/App/GoogleService-Info.plist` dari
-  Firebase Console (belum disertakan di repositori karena berisi app ID khusus iOS). Tanpa file itu,
-  plugin mencatat peringatan “GoogleService-Info.plist is missing” dan aplikasi tetap berjalan.
+- **Deep link & auth callback**: `SceneDelegate` meneruskan `bantuwarga://` dan callback OAuth Google
+  ke `ApplicationDelegateProxy`, dan `AppDelegate` menjadi `UNUserNotificationCenterDelegate` untuk
+  ketukan notifikasi; `appUrlOpen` / `getLaunchUrl` di `src/App.tsx` langsung memicu SOS.
+- **Firebase iOS**: `ios/App/App/GoogleService-Info.plist` (project `bantu-warga-73529`, bundle
+  `id.bantuwarga.app`) terdaftar sebagai resource target `App` sehingga ikut di `Payload/App.app`.
+  `AppDelegate` memanggil `FirebaseApp.configure()` saat aplikasi mulai, dan skema OAuth
+  `REVERSED_CLIENT_ID` (`com.googleusercontent.apps.…`) terdaftar di `CFBundleURLTypes` bersama
+  `bantuwarga` agar callback Google Sign-In kembali ke aplikasi.
 - **Wizard izin** menampilkan langkah berbeda per platform: Android meminta pengecualian optimasi
   baterai; iOS memverifikasi izin “Always” + Background App Refresh lewat Pengaturan Aplikasi
   (`IOS_PERMISSION_STEPS` di `src/utils/permissionGuide.ts`).
