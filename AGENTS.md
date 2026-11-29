@@ -20,7 +20,7 @@ Semua aturan di bawah bersifat **wajib** kecuali ditandai sebagai saran.
 | Haptics | `@capacitor/haptics@^8` (fallback `navigator.vibrate` di web) |
 | Notifikasi | `@capacitor/local-notifications@^8` (channel `bantuwarga-alerts-v2`, suara `res/raw/bantuwarga_alert.wav`) |
 | Deep link | `@capacitor/app@^8` (skema `bantuwarga://`) |
-| Lokasi latar belakang | Plugin lokal `BantuWargaBackground` + `BantuWargaLocationService` (Foreground Service) |
+| Lokasi latar belakang | Plugin lokal `BantuWargaGuard` + `BantuWargaGuardService` (Foreground Service) |
 
 Struktur sumber: `src/components`, `src/screens`, `src/services`, `src/models`, `src/hooks`, `src/utils`, `src/data`.
 Konfigurasi mobile berada di `android/`, konfigurasi web di `capacitor.config.ts` dan `vite.config.ts`.
@@ -40,8 +40,8 @@ Tur dijalankan `src/hooks/useOnboardingTour.ts` dan ditampilkan `src/components/
 tombol "Putar Ulang Tur" memanggil `start()`. Komponen panduan hanya dirender saat dibuka agar tidak
 menambah beban render peta.
 
-**Lokasi latar belakang & notifikasi.** Plugin lokal `BantuWargaBackground`
-(`android/app/src/main/java/id/bantuwarga/app/nativebridge/`) membungkus `BantuWargaLocationService`
+**Lokasi latar belakang & notifikasi.** Plugin lokal `BantuWargaGuard`
+(`android/app/src/main/java/id/bantuwarga/app/nativebridge/`) membungkus `BantuWargaGuardService`
 yang berjalan sebagai Foreground Service bertipe `location`. Plugin didaftarkan di `MainActivity`
 sebelum `super.onCreate`. Kontrak API-nya ada di `src/services/nativeBridge.ts`, dan
 `locationTrackerService` memakai jalur native saat `Capacitor.isNativePlatform()` (fallback ke
@@ -49,6 +49,15 @@ sebelum `super.onCreate`. Kontrak API-nya ada di `src/services/nativeBridge.ts`,
 `preferences.shareLocation24x7` aktif agar layanan tidak berhenti saat layar mati. Kanal notifikasi
 `bantuwarga-alerts-v2` sengaja memakai id baru (channel Android tidak bisa diubah setelah dibuat);
 jangan menurunkan id-nya kembali ke `bantuwarga-alerts`.
+
+**Wizard izin awal.** `src/hooks/usePermissionWizard.ts` + `src/components/PermissionWizard.tsx`
+menjalankan urutan wajib **lokasi depan → lokasi sepanjang waktu → notifikasi → pengecualian optimasi
+baterai**, satu dialog per langkah dan selalu `await` sebelum lanjut. Teks tiap langkah ada di
+`src/utils/permissionGuide.ts`. Penanda `first_launch_permissions_requested`
+(`src/utils/permissionWizardStorage.ts`) membuat wizard hanya muncul sekali; tombol
+"Aktifkan Semua Izin" di Profil memicunya ulang. Di `GroupMapScreen` urutannya: wizard izin dulu,
+baru tur panduan (`useOnboardingTour({ autoStart: false })`). Jangan memindahkan permintaan izin ke
+dalam satu `Promise.all`.
 
 **Aturan:** Jangan menaikkan versi mayor Capacitor, Firebase, atau plugin authentication tanpa
 pembahasan eksplisit. `@capacitor-firebase/authentication` 8.x dipasangkan dengan Capacitor 8 dan

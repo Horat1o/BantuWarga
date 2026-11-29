@@ -29,17 +29,22 @@ export interface OnboardingTourState {
  * (yaitu setelah pengguna berhasil masuk). Seluruh status berupa state biasa,
  * tanpa pengukuran DOM, sehingga tidak memicu render ulang peta.
  */
-export function useOnboardingTour(): OnboardingTourState {
+export function useOnboardingTour(options?: {
+  /** Saat false, tur tidak muncul sendiri (dijalankan pemanggil). */
+  autoStart?: boolean;
+}): OnboardingTourState {
+  const autoStart = options?.autoStart ?? true;
   const [isOpen, setIsOpen] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
   const stepCount = ONBOARDING_TOUR_STEPS.length;
 
   useEffect(() => {
+    if (!autoStart) return;
     if (!hasCompletedOnboardingTour()) {
       setStepIndex(0);
       setIsOpen(true);
     }
-  }, []);
+  }, [autoStart]);
 
   const start = useCallback(() => {
     setStepIndex(0);

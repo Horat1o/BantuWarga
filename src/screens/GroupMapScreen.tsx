@@ -41,12 +41,14 @@ import { EmergencyFacilitiesPanel } from '../components/EmergencyFacilitiesPanel
 import { GuideCenter } from '../components/GuideCenter';
 import { MemberAvatar } from '../components/MemberAvatar';
 import { OnboardingTour } from '../components/OnboardingTour';
+import { PermissionWizard } from '../components/PermissionWizard';
 import { QuickHelpSheet } from '../components/QuickHelpSheet';
 import { SosViewerQuickCalls } from '../components/SosViewerQuickCalls';
 import { EMERGENCY_FACILITIES } from '../data/emergencyFacilities';
 import { useTheme } from '../hooks/useTheme';
 import { useCircleNotifications } from '../hooks/useCircleNotifications';
 import { useOnboardingTour } from '../hooks/useOnboardingTour';
+import { usePermissionWizard } from '../hooks/usePermissionWizard';
 import {
   COMMUNITY_SAFETY_CAUTION_NOTE,
   CommunityAlertResponse,
@@ -91,6 +93,8 @@ import {
   ONBOARDING_TOUR_STEPS,
   type QuickHelpPageId,
 } from '../utils/onboardingGuide';
+import { hasCompletedOnboardingTour } from '../utils/onboardingStorage';
+import { hasCompletedPermissionWizard } from '../utils/permissionWizardStorage';
 import { EmergencyDirectoryScreen } from './EmergencyDirectoryScreen';
 import { ProfileMedicalIdScreen } from './ProfileMedicalIdScreen';
 import { SosCountdownScreen } from './SosCountdownScreen';
@@ -229,11 +233,27 @@ export function GroupMapScreen({
   const [copiedInviteNotice, setCopiedInviteNotice] = useState(false);
 
   // Panduan pengguna: tur singkat sekali pakai, bantuan kontekstual, pusat FAQ.
-  const tour = useOnboardingTour();
+  const tour = useOnboardingTour({ autoStart: false });
+  const permissionWizard = usePermissionWizard({
+    onFinished: () => {
+      if (!hasCompletedOnboardingTour()) {
+        tour.start();
+      }
+    },
+  });
   const [quickHelpPage, setQuickHelpPage] = useState<QuickHelpPageId | null>(
     null,
   );
   const [isGuideOpen, setIsGuideOpen] = useState(false);
+
+  // Urutan pembukaan pertama: wizard izin dulu, lalu tur panduan.
+  useEffect(() => {
+    if (hasCompletedPermissionWizard() && !hasCompletedOnboardingTour()) {
+      tour.start();
+    }
+    // Dijalankan sekali saat layar utama pertama kali tampil.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Ikuti tab yang relevan dengan langkah tur agar konteksnya terlihat jelas.
   useEffect(() => {
@@ -1592,6 +1612,7 @@ export function GroupMapScreen({
             onLeftLastCircle={() => setSelectedTabIndex(0)}
             onOpenQuickHelp={() => setQuickHelpPage('profile')}
             onOpenGuide={() => setIsGuideOpen(true)}
+            onEnableAllPermissions={() => permissionWizard.start()}
             onReplayTour={() => {
               setIsGuideOpen(false);
               tour.start();
@@ -2178,9 +2199,12 @@ export function GroupMapScreen({
         />
       )}
 
+      {/* Wizard izin awal (lokasi → latar belakang → notifikasi → baterai) */}
+      <PermissionWizard wizard={permissionWizard} />
+
       {/* Tur panduan singkat (sekali saat pertama masuk, bisa diputar ulang) */}
       <OnboardingTour
-        isOpen={tour.isOpen && !isSosOverlayOpen}
+        isOpen={tour.isOpen && !permissionWizard.isOpen && !isSosOverlayOpen}
         stepIndex={tour.stepIndex}
         stepCount={tour.stepCount}
         onNext={tour.next}

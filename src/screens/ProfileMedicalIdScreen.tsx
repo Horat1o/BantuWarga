@@ -78,6 +78,8 @@ interface ProfileMedicalIdScreenProps {
   onOpenGuide?: () => void;
   /** Putar ulang tur panduan dari langkah pertama. */
   onReplayTour?: () => void;
+  /** Menjalankan ulang wizard izin (lokasi, latar belakang, notifikasi, baterai). */
+  onEnableAllPermissions?: () => void;
 }
 
 function ToggleRow({
@@ -135,6 +137,7 @@ export function ProfileMedicalIdScreen({
   onOpenQuickHelp,
   onOpenGuide,
   onReplayTour,
+  onEnableAllPermissions,
 }: ProfileMedicalIdScreenProps) {
   const med = userProfile.medicalId;
   const [medicalFullName, setMedicalFullName] = useState(userProfile.fullName);
@@ -621,7 +624,10 @@ export function ProfileMedicalIdScreen({
         </div>
 
         {/* Bantuan & Panduan Pengguna */}
-        {(onOpenGuide || onReplayTour || onOpenQuickHelp) && (
+        {(onOpenGuide ||
+          onReplayTour ||
+          onOpenQuickHelp ||
+          onEnableAllPermissions) && (
           <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
             <div className="flex items-start gap-3">
               <span className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
@@ -667,6 +673,16 @@ export function ProfileMedicalIdScreen({
                 >
                   <HelpCircle className="w-4 h-4 shrink-0" />
                   Cara Pakai Halaman Ini
+                </button>
+              )}
+              {onEnableAllPermissions && (
+                <button
+                  type="button"
+                  onClick={onEnableAllPermissions}
+                  className="min-h-[46px] px-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Bell className="w-4 h-4 shrink-0" />
+                  Aktifkan Semua Izin
                 </button>
               )}
             </div>

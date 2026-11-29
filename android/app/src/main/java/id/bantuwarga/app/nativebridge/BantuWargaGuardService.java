@@ -23,18 +23,18 @@ import id.bantuwarga.app.MainActivity;
 import id.bantuwarga.app.R;
 
 /**
- * Foreground Service yang menjaga pembaruan lokasi tetap berjalan saat layar
- * mati atau aplikasi berada di latar belakang.
+ * Foreground Service "guard" yang menjaga pembaruan lokasi tetap berjalan saat
+ * layar mati atau aplikasi berada di latar belakang.
  *
  * Notifikasi "berbagi lokasi" selalu terlihat selama layanan ini hidup, sesuai
  * kebijakan Android untuk layanan lokasi latar belakang.
  */
-public class BantuWargaLocationService extends Service implements LocationListener {
+public class BantuWargaGuardService extends Service implements LocationListener {
 
     public static final String ACTION_START = "id.bantuwarga.app.action.START_BACKGROUND_LOCATION";
     public static final String CHANNEL_ID = "bantuwarga-location";
 
-    private static final String TAG = "BantuWargaLocation";
+    private static final String TAG = "BantuWargaGuard";
     private static final int NOTIFICATION_ID = 7421;
     private static final long MIN_TIME_MS = 5000L;
     private static final float MIN_DISTANCE_M = 5f;
