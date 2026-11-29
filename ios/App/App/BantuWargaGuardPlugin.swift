@@ -206,7 +206,7 @@ public class BantuWargaGuardPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManag
         }
     }
 
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+    public func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
         guard status != .notDetermined else { return }
 
@@ -405,7 +405,7 @@ public class BantuWargaGuardPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManag
 
     // MARK: - CLLocationManagerDelegate
 
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+    public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
         notifyListeners("location", data: [
             "latitude": location.coordinate.latitude,
@@ -416,7 +416,7 @@ public class BantuWargaGuardPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManag
         ])
     }
 
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+    public func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         CAPLog.print("[BantuWargaGuard] Pembaruan lokasi gagal: \(error.localizedDescription)")
     }
 }
