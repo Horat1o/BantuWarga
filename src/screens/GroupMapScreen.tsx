@@ -67,6 +67,8 @@ import { ExternalActionService } from '../services/externalActionService';
 import { fallDetectionService } from '../services/fallDetectionService';
 import { circleService } from '../services/groupRealtimeService';
 import { locationTrackerService } from '../services/locationTrackerService';
+import { lockscreenWidgetService } from '../services/lockscreenWidgetService';
+import { vibrate } from '../utils/sosFeedback';
 import {
   notificationService,
   type NotificationPermissionState,
@@ -485,6 +487,63 @@ export function GroupMapScreen({
       return;
     }
     setCountdownSource(source);
+  }, []);
+
+  /**
+   * Aktifkan SOS seketika tanpa hitung mundur.
+   *
+   * Dipakai saat tombol SOS ditahan penuh 3 detik: pengguna sudah memberi
+   * konfirmasi fisik, jadi tidak perlu menunggu 5 detik lagi. Tidak berpindah
+   * layar — status berubah langsung di menu SOS.
+   */
+  const activateSosImmediately = useCallback(
+    async (source: SosTriggerSource) => {
+      if (isIncidentActive(circleService.currentIncident)) {
+        // Sudah aktif: cukup beri konfirmasi getar, jangan buat insiden baru.
+        vibrate('confirm');
+        return;
+      }
+      const latestUser = authService.currentUser ?? userProfileRef.current;
+      if (!canTriggerSosToday(latestUser.preferences)) {
+        setQuotaBanner('Batas kuota SOS harian telah tercapai.');
+        window.setTimeout(() => setQuotaBanner(null), 3500);
+        return;
+      }
+
+      vibrate('confirm');
+      try {
+        await circleService.activateSos({
+          victimUserId: latestUser.userId,
+          victimName: latestUser.fullName,
+          circleId: latestUser.activeCircleId,
+          latitude: currentLatRef.current,
+          longitude: currentLngRef.current,
+          source,
+          medicalId: latestUser.medicalId,
+          shareMedicalIdWithResponders:
+            latestUser.preferences.shareMedicalIdWithResponders,
+          optInCommunityAlert:
+            latestUser.preferences.optInCommunity300mAlert,
+        });
+        await authService.incrementSosCountToday();
+        lockscreenWidgetService.syncHomescreenWidgetState(true);
+      } catch (error) {
+        console.warn('[BantuWarga] Gagal mengaktifkan SOS langsung:', error);
+        setQuotaBanner('SOS gagal diaktifkan. Coba lagi atau hubungi 110.');
+        window.setTimeout(() => setQuotaBanner(null), 4000);
+      }
+    },
+    [],
+  );
+
+  /** Hentikan SOS aktif langsung dari menu SOS. */
+  const stopActiveSos = useCallback(async () => {
+    try {
+      await circleService.resolveActiveSos();
+    } catch (error) {
+      console.warn('[BantuWarga] Gagal menghentikan SOS:', error);
+    }
+    lockscreenWidgetService.syncHomescreenWidgetState(false);
   }, []);
 
   useEffect(() => {
@@ -1597,6 +1656,10 @@ export function GroupMapScreen({
             onTriggerOneTapSos={() =>
               triggerSosCountdown(SosTriggerSource.inAppButton)
             }
+            onHoldActivateSos={() =>
+              void activateSosImmediately(SosTriggerSource.inAppButton)
+            }
+            onStopSos={() => void stopActiveSos()}
             onOpenWhatsappSettings={openWhatsappSettings}
             onOpenQuickHelp={() => setQuickHelpPage('sos')}
           />

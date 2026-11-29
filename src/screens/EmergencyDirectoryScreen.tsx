@@ -7,6 +7,7 @@ import {
   LifeBuoy,
   Phone,
   Shield,
+  ShieldCheck,
   Siren,
 } from 'lucide-react';
 import { EmergencyFacilitiesPanel } from '../components/EmergencyFacilitiesPanel';
@@ -34,6 +35,10 @@ interface EmergencyDirectoryScreenProps {
   currentLatitude: number;
   currentLongitude: number;
   onTriggerOneTapSos: () => void;
+  /** Dipanggil saat tombol SOS ditahan penuh: aktifkan SOS tanpa hitung mundur. */
+  onHoldActivateSos?: () => void;
+  /** Hentikan SOS yang sedang aktif langsung dari menu SOS. */
+  onStopSos?: () => void;
   onOpenWhatsappSettings: () => void;
   /** Membuka bantuan singkat "cara pakai halaman ini". */
   onOpenQuickHelp?: () => void;
@@ -99,6 +104,8 @@ export function EmergencyDirectoryScreen({
   currentLatitude,
   currentLongitude,
   onTriggerOneTapSos,
+  onHoldActivateSos,
+  onStopSos,
   onOpenWhatsappSettings,
   onOpenQuickHelp,
 }: EmergencyDirectoryScreenProps) {
@@ -118,7 +125,8 @@ export function EmergencyDirectoryScreen({
     holdMs: SOS_HOLD_MS,
     onPressStart: () => vibrate('tap'),
     onHoldTick: () => vibrate('tick'),
-    onHoldComplete: triggerSos,
+    // Tahan penuh 3 detik = konfirmasi fisik: langsung aktifkan SOS.
+    onHoldComplete: onHoldActivateSos ?? triggerSos,
     onTap: triggerSos,
   });
 
@@ -205,8 +213,8 @@ export function EmergencyDirectoryScreen({
                 onContextMenu={(event) => event.preventDefault()}
                 aria-label={
                   isSosActive
-                    ? 'Buka Panel SOS Aktif'
-                    : `Tahan ${SOS_HOLD_SECONDS} detik atau ketuk sekali untuk memicu SOS`
+                    ? 'SOS sedang aktif. Buka panel SOS aktif'
+                    : `Tahan ${SOS_HOLD_SECONDS} detik untuk langsung mengaktifkan SOS, atau ketuk sekali untuk hitung mundur`
                 }
                 className="relative w-44 h-44 rounded-full bg-red-600 hover:bg-red-700 active:scale-95 text-white shadow-xl shadow-red-600/30 flex flex-col items-center justify-center cursor-pointer transition-all select-none touch-none"
               >
@@ -215,8 +223,8 @@ export function EmergencyDirectoryScreen({
                 </span>
                 <span className="mt-2 text-[11px] font-bold uppercase tracking-widest text-red-100">
                   {isSosActive
-                    ? 'PANEL AKTIF'
-                    : `TAHAN ${SOS_HOLD_SECONDS} DTK`}
+                    ? 'SOS SEDANG AKTIF'
+                    : `TAHAN ${SOS_HOLD_SECONDS} DTK · LANGSUNG`}
                 </span>
               </button>
             </div>
@@ -224,9 +232,20 @@ export function EmergencyDirectoryScreen({
 
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {isSosActive
-              ? 'Status darurat sedang aktif. Ketuk tombol SOS untuk melihat panel insiden.'
-              : `Tahan tombol SOS ${SOS_HOLD_SECONDS} detik (atau ketuk sekali) untuk memulai hitung mundur darurat ${SOS_COUNTDOWN_SECONDS} detik.`}
+              ? 'SOS sedang aktif — lokasi dan Medical ID Anda sudah dibagikan ke Circle. Hentikan lewat tombol di bawah bila keadaan sudah aman.'
+              : `Tahan tombol SOS ${SOS_HOLD_SECONDS} detik untuk langsung mengaktifkan SOS. Ketuk sekali bila ingin lewat hitung mundur ${SOS_COUNTDOWN_SECONDS} detik dulu.`}
           </p>
+
+          {isSosActive && onStopSos && (
+            <button
+              type="button"
+              onClick={onStopSos}
+              className="mt-3 w-full min-h-[52px] rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+            >
+              <ShieldCheck className="w-5 h-5" />
+              Matikan SOS
+            </button>
+          )}
         </div>
 
         {/* Panggilan Darurat Langsung: Polisi 110, Ambulans 119, Damkar 113 */}
