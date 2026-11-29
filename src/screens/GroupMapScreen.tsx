@@ -40,6 +40,7 @@ import { MemberAvatar } from '../components/MemberAvatar';
 import { SosViewerQuickCalls } from '../components/SosViewerQuickCalls';
 import { EMERGENCY_FACILITIES } from '../data/emergencyFacilities';
 import { useTheme } from '../hooks/useTheme';
+import { useCircleNotifications } from '../hooks/useCircleNotifications';
 import {
   COMMUNITY_SAFETY_CAUTION_NOTE,
   CommunityAlertResponse,
@@ -58,6 +59,10 @@ import { ExternalActionService } from '../services/externalActionService';
 import { fallDetectionService } from '../services/fallDetectionService';
 import { circleService } from '../services/groupRealtimeService';
 import { locationTrackerService } from '../services/locationTrackerService';
+import {
+  notificationService,
+  type NotificationPermissionState,
+} from '../services/notificationService';
 import {
   formatBatteryBadgeText,
   getLowBatteryMembers,
@@ -101,6 +106,15 @@ const SHEET_DRAG_THRESHOLD_PX = 4;
 const TELEMETRY_MIN_MOVE_METERS = 5;
 /** Selang minimum (milidetik) antar render saat perangkat relatif diam. */
 const TELEMETRY_MIN_INTERVAL_MS = 2000;
+
+function toUiPermissionState(
+  state: NotificationPermissionState,
+): NotificationPermission | 'unsupported' {
+  if (state === 'granted') return 'granted';
+  if (state === 'denied') return 'denied';
+  if (state === 'unsupported') return 'unsupported';
+  return 'default';
+}
 
 function formatClockHHMM(iso: string): string {
   const d = new Date(iso);
@@ -147,11 +161,7 @@ export function GroupMapScreen({
   );
   const [notifPermission, setNotifPermission] = useState<
     NotificationPermission | 'unsupported'
-  >(() =>
-    typeof Notification !== 'undefined'
-      ? Notification.permission
-      : 'unsupported',
-  );
+  >('default');
 
   const [currentLat, setCurrentLat] = useState(-6.2);
   const [currentLng, setCurrentLng] = useState(106.8166);
@@ -677,6 +687,21 @@ export function GroupMapScreen({
         victimName: newestUnalerted.medicalCard?.fullName,
         distanceMeters: newestUnalerted.distanceMeters,
       });
+
+      const distanceText = `${Math.max(
+        1,
+        Math.round(newestUnalerted.distanceMeters),
+      )} m`;
+      const victimLabel =
+        newestUnalerted.medicalCard?.fullName?.trim() || 'Warga BantuWarga';
+      void notificationService.notify({
+        kind: 'community-300m',
+        title: `Warga Butuh Bantuan (${distanceText})`,
+        body: `${victimLabel} memicu SOS di radius ${distanceText}. Ketuk untuk melihat lokasi & Medical ID.`,
+        dedupeKey: `community-300m:${newestUnalerted.sosId}`,
+        dedupeWindowMs: 5 * 60_000,
+        extra: { sosId: newestUnalerted.sosId },
+      });
     }
   }, [nearbySosBeacons, userProfile.preferences.optInCommunity300mAlert]);
 
@@ -689,17 +714,28 @@ export function GroupMapScreen({
   }, []);
 
   const handleRequestNotifPermission = useCallback(async () => {
-    if (typeof Notification === 'undefined') {
-      setNotifPermission('unsupported');
-      return;
-    }
-    try {
-      const res = await Notification.requestPermission();
-      setNotifPermission(res);
-    } catch {
-      setNotifPermission(Notification.permission);
-    }
+    const state = await notificationService.requestPermission();
+    setNotifPermission(toUiPermissionState(state));
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void notificationService.getPermissionState().then((state) => {
+      if (cancelled) return;
+      setNotifPermission(toUiPermissionState(state));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useCircleNotifications({
+    selfUserId: userProfile.userId,
+    members,
+    activeIncident,
+    enabled:
+      notifPermission !== 'denied' && notifPermission !== 'unsupported',
+  });
 
   const selectedActiveSos = useMemo(
     () =>
