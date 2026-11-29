@@ -21,6 +21,7 @@ import {
   Sun,
   Trash2,
   Users,
+  Vibrate,
   Volume2,
   VolumeX,
   X,
@@ -48,6 +49,7 @@ import type { ThemeMode } from '../services/themeService';
 import { whatsappContactsService } from '../services/whatsappContactsService';
 import { readResizedAvatarDataUrl } from '../utils/imageFile';
 import { WIDGET_INSTALL_STEPS } from '../utils/onboardingGuide';
+import { vibrate } from '../utils/sosFeedback';
 import {
   IMPACT_CATEGORIES,
   IMPACT_SENSITIVITY_PRESETS,
@@ -211,6 +213,7 @@ export function ProfileMedicalIdScreen({
     useState<NotificationPermissionState>('prompt');
   const [isBackgroundTracking, setIsBackgroundTracking] = useState(false);
   const [hasBackgroundPermission, setHasBackgroundPermission] = useState(false);
+  const [vibrationTestedAt, setVibrationTestedAt] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -246,6 +249,11 @@ export function ProfileMedicalIdScreen({
     } catch (error) {
       console.warn('[BantuWarga] Gagal membuka pengaturan baterai:', error);
     }
+  };
+
+  const handleTestVibration = () => {
+    vibrate('confirm');
+    setVibrationTestedAt(Date.now());
   };
 
   const notificationStatusLabel =
@@ -843,6 +851,46 @@ export function ProfileMedicalIdScreen({
             </p>
           </div>
         )}
+
+        {/* Getaran */}
+        <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="flex items-start gap-3">
+            <span className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
+              <Vibrate className="w-5 h-5" />
+            </span>
+            <div className="flex-1 min-w-0">
+              <h3 className="text-[15px] font-bold text-slate-900 dark:text-white">
+                Getaran
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                Getaran menjadi tanda saat Anda menahan tombol SOS dan saat HP
+                mendeteksi benturan. Uji sekarang untuk memastikan HP Anda
+                benar-benar bergetar.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleTestVibration}
+              className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Vibrate className="w-4 h-4" />
+              Uji Getaran
+            </button>
+            {vibrationTestedAt !== null && (
+              <p
+                role="status"
+                className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug"
+              >
+                Getaran dikirim. Bila tidak terasa, periksa setelan
+                “Getar saat disentuh” dan pastikan mode senyap tidak mematikan
+                getaran.
+              </p>
+            )}
+          </div>
+        </div>
 
         {/* Kontak WhatsApp Darurat (Maks. 7 Kontak) */}
         <div

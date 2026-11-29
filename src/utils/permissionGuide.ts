@@ -10,12 +10,14 @@ export type PermissionStepId =
   | 'location'
   | 'background'
   | 'notifications'
+  | 'vibration'
   | 'battery';
 
 export type PermissionStepIcon =
   | 'location'
   | 'background'
   | 'bell'
+  | 'vibration'
   | 'battery';
 
 export interface PermissionStep {
@@ -26,6 +28,16 @@ export interface PermissionStep {
   reason: string;
   primaryLabel: string;
 }
+
+const VIBRATION_STEP: PermissionStep = {
+  id: 'vibration',
+  icon: 'vibration',
+  title: 'Aktifkan Getaran',
+  body: 'Getaran membuat Anda merasakan konfirmasi saat menahan tombol SOS dan saat benturan terdeteksi — penting ketika HP sedang di saku atau layar tidak terlihat.',
+  reason:
+    'Agar Anda tetap mendapat tanda darurat walau layar tertutup atau mode senyap aktif.',
+  primaryLabel: 'Uji Getaran',
+};
 
 export const NATIVE_PERMISSION_STEPS: PermissionStep[] = [
   {
@@ -55,6 +67,7 @@ export const NATIVE_PERMISSION_STEPS: PermissionStep[] = [
       'Agar peringatan darurat tetap muncul di layar HP Anda, bahkan saat layar mati.',
     primaryLabel: 'Izinkan Notifikasi',
   },
+  VIBRATION_STEP,
   {
     id: 'battery',
     icon: 'battery',
@@ -66,8 +79,9 @@ export const NATIVE_PERMISSION_STEPS: PermissionStep[] = [
   },
 ];
 
-/** Di browser hanya ada lokasi & notifikasi; latar belakang/baterai khusus Android. */
+/** Di browser hanya ada lokasi, notifikasi, dan uji getaran. */
 export const WEB_PERMISSION_STEPS: PermissionStep[] = [
   NATIVE_PERMISSION_STEPS[0],
   NATIVE_PERMISSION_STEPS[2],
+  VIBRATION_STEP,
 ];

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { notificationService } from '../services/notificationService';
 import { nativeBridge } from '../services/nativeBridge';
 import { locationTrackerService } from '../services/locationTrackerService';
+import { vibrate } from '../utils/sosFeedback';
 import {
   NATIVE_PERMISSION_STEPS,
   WEB_PERMISSION_STEPS,
@@ -125,6 +126,13 @@ export function usePermissionWizard(options?: {
         case 'notifications': {
           const state = await notificationService.requestPermission();
           granted = state === 'granted';
+          break;
+        }
+
+        case 'vibration': {
+          // Tidak ada izin runtime untuk getaran; langkah ini menguji hardware.
+          vibrate('confirm');
+          granted = isNative || typeof navigator.vibrate === 'function';
           break;
         }
 

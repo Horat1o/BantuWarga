@@ -8,6 +8,7 @@ import {
   Navigation,
   Settings,
   ShieldAlert,
+  Vibrate,
   X,
 } from 'lucide-react';
 import type {
@@ -21,12 +22,13 @@ const ICONS: Record<PermissionStepIcon, typeof MapPin> = {
   location: MapPin,
   background: Navigation,
   bell: Bell,
+  vibration: Vibrate,
   battery: BatteryCharging,
 };
 
 function statusMessage(status: WizardStepStatus): string | null {
   if (status === 'granted') {
-    return 'Izin diberikan. Terima kasih — ini membuat BantuWarga siap dipakai.';
+    return 'Siap. Getaran/izin ini sudah aktif — Anda bisa melanjutkan.';
   }
   if (status === 'denied') {
     return 'Izin belum diberikan. Anda bisa mengaktifkannya nanti lewat Profil → “Aktifkan Semua Izin”.';
