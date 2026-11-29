@@ -17,9 +17,20 @@ Semua aturan di bawah bersifat **wajib** kecuali ditandai sebagai saran.
 | App ID | `id.bantuwarga.app` (lihat `capacitor.config.ts` — `appId`) |
 | Backend | Firebase 11 (`firebase@^11.8.1`: Auth, Firestore) |
 | Auth native | `@capacitor-firebase/authentication@^8.6.0` |
+| Haptics | `@capacitor/haptics@^8` (fallback `navigator.vibrate` di web) |
+| Notifikasi | `@capacitor/local-notifications@^8` (channel `bantuwarga-alerts`) |
+| Deep link | `@capacitor/app@^8` (skema `bantuwarga://`) |
 
 Struktur sumber: `src/components`, `src/screens`, `src/services`, `src/models`, `src/hooks`, `src/utils`, `src/data`.
 Konfigurasi mobile berada di `android/`, konfigurasi web di `capacitor.config.ts` dan `vite.config.ts`.
+
+**Widget & deep link.** Widget SOS layar utama ada di
+`android/app/src/main/java/id/bantuwarga/app/BantuWargaWidgetProvider.java`, dengan tata letak
+`res/layout/widget_bantuwarga.xml` dan info `res/xml/bantuwarga_widget_info.xml`. Widget membuka
+`bantuwarga://open/?sos=1`; kontrak parameter ini dibaca oleh `extractAndCleanSosDeepLink` di
+`src/utils/sosBeaconHelpers.ts` (`sos=1` atau hash `#sos`) dan diteruskan `src/App.tsx` lewat
+listener `appUrlOpen`. Setiap perubahan alur SOS harus lewat `src/utils/sosTiming.ts`
+(`SOS_COUNTDOWN_SECONDS`, `SOS_HOLD_MS`) — jangan menulis angka hitung mundur sebagai literal.
 
 **Aturan:** Jangan menaikkan versi mayor Capacitor, Firebase, atau plugin authentication tanpa
 pembahasan eksplisit. `@capacitor-firebase/authentication` 8.x dipasangkan dengan Capacitor 8 dan
