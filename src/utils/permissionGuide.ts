@@ -3,7 +3,8 @@
  *
  * Ditulis dalam bahasa sehari-hari: setiap langkah menjelaskan alasan izin
  * sebelum dialog sistem muncul. Urutannya wajib: lokasi depan → lokasi latar
- * belakang → notifikasi → pengecualian optimasi baterai.
+ * belakang → notifikasi → uji getaran → (Android) pengecualian optimasi baterai
+ * atau (iOS) verifikasi izin "Selalu" + Background App Refresh.
  */
 
 export type PermissionStepId =
@@ -11,14 +12,16 @@ export type PermissionStepId =
   | 'background'
   | 'notifications'
   | 'vibration'
-  | 'battery';
+  | 'battery'
+  | 'backgroundRefresh';
 
 export type PermissionStepIcon =
   | 'location'
   | 'background'
   | 'bell'
   | 'vibration'
-  | 'battery';
+  | 'battery'
+  | 'refresh';
 
 export interface PermissionStep {
   id: PermissionStepId;
@@ -39,6 +42,7 @@ const VIBRATION_STEP: PermissionStep = {
   primaryLabel: 'Uji Getaran',
 };
 
+/** Langkah wizard untuk Android (dengan pengecualian optimasi baterai). */
 export const NATIVE_PERMISSION_STEPS: PermissionStep[] = [
   {
     id: 'location',
@@ -79,9 +83,65 @@ export const NATIVE_PERMISSION_STEPS: PermissionStep[] = [
   },
 ];
 
+/**
+ * Langkah wizard untuk iOS.
+ *
+ * iOS tidak memiliki dialog pengecualian optimasi baterai; sebagai gantinya
+ * pengguna memverifikasi izin lokasi "Always" dan Background App Refresh lewat
+ * Pengaturan aplikasi.
+ */
+export const IOS_PERMISSION_STEPS: PermissionStep[] = [
+  {
+    id: 'location',
+    icon: 'location',
+    title: 'Izinkan Lokasi Anda',
+    body: 'Saat iOS menanyakan, pilih “Izinkan Saat Menggunakan Aplikasi”. Langkah berikutnya akan meminta akses “Selalu”.',
+    reason:
+      'Agar lokasi Anda tetap terpantau oleh Circle dan bantuan bisa datang ke tempat yang benar.',
+    primaryLabel: 'Izinkan Lokasi',
+  },
+  {
+    id: 'background',
+    icon: 'background',
+    title: 'Izinkan Lokasi Sepanjang Waktu',
+    body: 'Pilih “Izinkan Sepanjang Waktu” (Always) saat iOS menanyakan. Tanpa ini, posisi berhenti diperbarui ketika aplikasi ditutup atau layar mati.',
+    reason:
+      'Agar lokasi Anda tetap terpantau dan benturan tetap terdeteksi saat layar HP mati.',
+    primaryLabel: 'Izinkan Sepanjang Waktu',
+  },
+  {
+    id: 'notifications',
+    icon: 'bell',
+    title: 'Izinkan Notifikasi',
+    body: 'Notifikasi dipakai untuk memberi tahu Anda saat ada SOS warga di sekitar, SOS anggota Circle, baterai anggota menipis, atau benturan terdeteksi.',
+    reason:
+      'Agar peringatan darurat tetap muncul di layar HP Anda, bahkan saat layar mati.',
+    primaryLabel: 'Izinkan Notifikasi',
+  },
+  VIBRATION_STEP,
+  {
+    id: 'backgroundRefresh',
+    icon: 'refresh',
+    title: 'Verifikasi “Selalu” & Background App Refresh',
+    body: 'Buka Pengaturan iOS → BantuWarga. Pastikan Location bernilai “Always”, lalu aktifkan Background App Refresh untuk BantuWarga.',
+    reason:
+      'Supaya pelacakan lokasi, deteksi benturan, dan notifikasi darurat tetap hidup di latar belakang.',
+    primaryLabel: 'Periksa & Buka Pengaturan',
+  },
+];
+
 /** Di browser hanya ada lokasi, notifikasi, dan uji getaran. */
 export const WEB_PERMISSION_STEPS: PermissionStep[] = [
   NATIVE_PERMISSION_STEPS[0],
   NATIVE_PERMISSION_STEPS[2],
   VIBRATION_STEP,
 ];
+
+/** Pilih urutan langkah sesuai platform yang sedang menjalankan aplikasi. */
+export function getPermissionSteps(
+  platform: 'android' | 'ios' | 'web',
+): PermissionStep[] {
+  if (platform === 'ios') return IOS_PERMISSION_STEPS;
+  if (platform === 'android') return NATIVE_PERMISSION_STEPS;
+  return WEB_PERMISSION_STEPS;
+}

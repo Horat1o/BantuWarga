@@ -1,12 +1,18 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 /**
- * Jembatan ke plugin native BantuWargaGuard (khusus Android).
+ * Jembatan ke plugin native BantuWargaGuard.
  *
- * Di iOS dan web plugin ini tidak terdaftar, jadi `isAvailable()` hanya true
- * untuk Android. Semua fitur di iOS memakai jalur web + plugin Capacitor resmi
- * (Haptics, LocalNotifications, App).
+ * Plugin yang sama didaftarkan di dua platform:
+ * - Android: `BantuWargaGuardPlugin` + `BantuWargaGuardService` (Foreground Service).
+ * - iOS: `BantuWargaGuardPlugin.swift` + `BantuWargaBridgeViewController` (CoreLocation
+ *   latar belakang + CoreMotion + notifikasi lokal).
+ *
+ * Di web `isAvailable()` bernilai false sehingga semua fitur memakai jalur
+ * Capacitor resmi (Haptics, LocalNotifications, App) dan Geolocation API.
  */
+
+export type NativeGuardPlatform = 'android' | 'ios' | 'web';
 
 export interface NativeLocationUpdate {
   latitude: number;
@@ -25,7 +31,10 @@ export interface BackgroundLocationStartResult {
 export interface NativePermissionStatus {
   location: boolean;
   backgroundLocation: boolean;
-  /** True bila BantuWarga belum dikecualikan dari optimasi baterai. */
+  /**
+   * True bila BantuWarga belum dikecualikan dari optimasi baterai.
+   * Di iOS selalu false karena iOS tidak memiliki optimasi baterai ala Android.
+   */
   batteryOptimized: boolean;
   running: boolean;
 }
@@ -59,18 +68,38 @@ interface BantuWargaGuardPlugin {
 
 const nativePlugin = registerPlugin<BantuWargaGuardPlugin>('BantuWargaGuard');
 
-function isNativePlatform(): boolean {
+function detectPlatform(): NativeGuardPlatform {
   try {
-    // Plugin Guard hanya didaftarkan di MainActivity (Android).
-    return Capacitor.getPlatform() === 'android';
+    const platform = Capacitor.getPlatform();
+    if (platform === 'android') return 'android';
+    if (platform === 'ios') return 'ios';
+    return 'web';
   } catch {
-    return false;
+    return 'web';
   }
 }
 
+function isNativePlatform(): boolean {
+  const platform = detectPlatform();
+  return platform === 'android' || platform === 'ios';
+}
+
 export const nativeBridge = {
+  /** Platform tempat plugin Guard terpasang: `android`, `ios`, atau `web`. */
+  getPlatform(): NativeGuardPlatform {
+    return detectPlatform();
+  },
+
   isAvailable(): boolean {
     return isNativePlatform();
+  },
+
+  isAndroidNative(): boolean {
+    return detectPlatform() === 'android';
+  },
+
+  isIosNative(): boolean {
+    return detectPlatform() === 'ios';
   },
 
   async startBackgroundLocation(): Promise<BackgroundLocationStartResult> {
@@ -110,20 +139,28 @@ export const nativeBridge = {
     return nativePlugin.getPermissionStatus();
   },
 
-  /** Dialog sistem pengecualian optimasi baterai (langkah 4 wizard). */
+  /** Dialog sistem pengecualian optimasi baterai (khusus Android). */
   async requestIgnoreBatteryOptimizations(): Promise<boolean> {
-    if (!isNativePlatform()) return false;
+    if (detectPlatform() !== 'android') return false;
     const result = await nativePlugin.requestIgnoreBatteryOptimizations();
     return Boolean(result.requested);
   },
 
-  /** Membuka layar pengaturan baterai (cadangan bila dialog tidak muncul). */
+  /**
+   * Membuka layar pengaturan baterai.
+   * Di iOS dipetakan ke pengaturan aplikasi (lokasi & Background App Refresh).
+   */
   async openBatteryOptimizationSettings(): Promise<void> {
-    if (!isNativePlatform()) return;
-    await nativePlugin.openBatteryOptimizationSettings();
+    if (detectPlatform() === 'android') {
+      await nativePlugin.openBatteryOptimizationSettings();
+      return;
+    }
+    if (detectPlatform() === 'ios') {
+      await nativePlugin.openAppSettings();
+    }
   },
 
-  /** Membuka halaman izin aplikasi (untuk lokasi "sepanjang waktu"). */
+  /** Membuka halaman izin aplikasi (lokasi "sepanjang waktu" / "Always"). */
   async openAppSettings(): Promise<void> {
     if (!isNativePlatform()) return;
     await nativePlugin.openAppSettings();
@@ -141,7 +178,7 @@ export const nativeBridge = {
     };
   },
 
-  /** Sinkronkan pengaturan deteksi benturan ke layanan latar belakang. */
+  /** Sinkronkan pengaturan deteksi benturan ke pemantauan native. */
   async setFallDetection(options: {
     enabled: boolean;
     sensitivityG: number;

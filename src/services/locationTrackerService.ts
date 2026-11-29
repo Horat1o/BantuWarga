@@ -33,7 +33,10 @@ interface TrackingParams {
  *
  * Di Android, pemantauan dilakukan oleh layanan latar belakang native
  * (Foreground Service) sehingga posisi tetap terkirim saat layar mati atau
- * aplikasi di latar belakang. Di web, fallback memakai Geolocation API biasa.
+ * aplikasi di latar belakang. Di iOS, plugin `BantuWargaGuard` yang sama
+ * memakai `CLLocationManager` dengan `allowsBackgroundLocationUpdates`, jadi
+ * alur `startTracking` tetap menerima pembaruan lokasi lewat event native.
+ * Di web, fallback memakai Geolocation API biasa.
  */
 export class LocationTrackerService {
   private watchId: number | null = null;
@@ -147,7 +150,7 @@ export class LocationTrackerService {
     this.startWebTracking(params);
   }
 
-  /** Pelacakan lewat Foreground Service Android (tahan layar mati). */
+  /** Pelacakan lewat plugin Guard native (Android Foreground Service / iOS CoreLocation). */
   private async startNativeTracking(params: TrackingParams): Promise<boolean> {
     try {
       const result = await nativeBridge.startBackgroundLocation();

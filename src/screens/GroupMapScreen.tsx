@@ -796,8 +796,10 @@ export function GroupMapScreen({
   ]);
 
   // Benturan yang terdeteksi saat aplikasi tertutup / di latar belakang.
+  // Android: event dari Foreground Service. iOS memakai jalur yang sama lewat
+  // `fallDetectionService` (CMMotionManager + consumePendingImpact).
   useEffect(() => {
-    if (!nativeBridge.isAvailable()) return;
+    if (!nativeBridge.isAndroidNative()) return;
 
     let cancelled = false;
     let removeListener: (() => void) | null = null;

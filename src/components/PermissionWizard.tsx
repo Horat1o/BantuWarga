@@ -6,6 +6,7 @@ import {
   Check,
   MapPin,
   Navigation,
+  RefreshCw,
   Settings,
   ShieldAlert,
   Vibrate,
@@ -24,6 +25,7 @@ const ICONS: Record<PermissionStepIcon, typeof MapPin> = {
   bell: Bell,
   vibration: Vibrate,
   battery: BatteryCharging,
+  refresh: RefreshCw,
 };
 
 function statusMessage(status: WizardStepStatus): string | null {
@@ -144,7 +146,7 @@ export function PermissionWizard({ wizard }: PermissionWizardProps) {
               className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <Settings className="w-4 h-4" />
-              Buka Pengaturan Aplikasi (pilih “Izinkan sepanjang waktu”)
+              Buka Pengaturan Aplikasi (pilih “Izinkan sepanjang waktu” / “Always”)
             </button>
           )}
 

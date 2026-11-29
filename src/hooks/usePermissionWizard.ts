@@ -4,8 +4,7 @@ import { nativeBridge } from '../services/nativeBridge';
 import { locationTrackerService } from '../services/locationTrackerService';
 import { vibrate } from '../utils/sosFeedback';
 import {
-  NATIVE_PERMISSION_STEPS,
-  WEB_PERMISSION_STEPS,
+  getPermissionSteps,
   type PermissionStep,
 } from '../utils/permissionGuide';
 import {
@@ -24,7 +23,7 @@ export interface PermissionWizardState {
   isBusy: boolean;
   /** Tampilkan tombol "Buka Pengaturan Aplikasi" (izin tidak bisa diberikan di dalam app). */
   showAppSettingsLink: boolean;
-  /** Tampilkan tombol pengaturan baterai sebagai cadangan. */
+  /** Tampilkan tombol pengaturan baterai sebagai cadangan (khusus Android). */
   showBatterySettingsLink: boolean;
   /** True bila semua langkah sudah diperiksa (untuk tombol selesai). */
   isLastStep: boolean;
@@ -38,15 +37,17 @@ export interface PermissionWizardState {
  * Wizard izin berurutan untuk pertama kali membuka aplikasi.
  *
  * Setiap langkah diminta SATU per satu dan selalu ditunggu (await) sebelum
- * langkah berikutnya, sehingga tidak pernah ada dua dialog izin Android yang
- * tampil bersamaan.
+ * langkah berikutnya, sehingga tidak pernah ada dua dialog izin sistem yang
+ * tampil bersamaan. Android meminta pengecualian optimasi baterai; iOS
+ * memverifikasi izin "Always" + Background App Refresh lewat pengaturan.
  */
 export function usePermissionWizard(options?: {
   /** Panggil setelah wizard ditutup (dipakai untuk melanjutkan tur panduan). */
   onFinished?: () => void;
 }): PermissionWizardState {
-  const isNative = nativeBridge.isAvailable();
-  const steps = isNative ? NATIVE_PERMISSION_STEPS : WEB_PERMISSION_STEPS;
+  const platform = nativeBridge.getPlatform();
+  const isNative = platform !== 'web';
+  const steps = getPermissionSteps(platform);
 
   const [isOpen, setIsOpen] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
@@ -133,6 +134,19 @@ export function usePermissionWizard(options?: {
           // Tidak ada izin runtime untuk getaran; langkah ini menguji hardware.
           vibrate('confirm');
           granted = isNative || typeof navigator.vibrate === 'function';
+          break;
+        }
+
+        case 'backgroundRefresh': {
+          // iOS: verifikasi izin "Always" dan arahkan ke Pengaturan untuk
+          // Background App Refresh. Background App Refresh tidak punya API
+          // pembacaan status, jadi panduan teks + tombol Pengaturan dipakai.
+          const native = await nativeBridge.getPermissionStatus();
+          granted = native?.backgroundLocation === true;
+          if (!granted) {
+            setShowAppSettingsLink(true);
+            await nativeBridge.openAppSettings();
+          }
           break;
         }
 
