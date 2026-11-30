@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { MessageSquare, PhoneCall, X } from 'lucide-react';
 import {
   SOS_TRIGGER_SOURCE_LABELS,
@@ -31,6 +37,20 @@ interface SosCountdownScreenProps {
 }
 
 const INITIAL_SECONDS = SOS_COUNTDOWN_SECONDS;
+
+/** Ukuran tombol bulat (thumb) kontrol "Geser untuk Membatalkan" (w-14 h-14). */
+const SLIDE_THUMB_SIZE_PX = 56;
+/** Jarak thumb dari tepi trek (top/left 4px). */
+const SLIDE_TRACK_PADDING_PX = 4;
+/** Proporsi lebar trek yang harus digeser agar dianggap sengaja membatalkan. */
+const SLIDE_CANCEL_THRESHOLD = 0.55;
+
+function maxSlideTravelPx(trackWidthPx: number): number {
+  return Math.max(
+    0,
+    trackWidthPx - SLIDE_THUMB_SIZE_PX - SLIDE_TRACK_PADDING_PX * 2,
+  );
+}
 
 function formatDurationMs(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -66,6 +86,14 @@ export function SosCountdownScreen({
     getIncidentRemainingMs(initialActive),
   );
   const [autoCalled110, setAutoCalled110] = useState(false);
+
+  // Kontrol "Geser untuk Membatalkan SOS".
+  const [slideProgress, setSlideProgress] = useState(0);
+  const [isSliding, setIsSliding] = useState(false);
+  const [slideArmed, setSlideArmed] = useState(false);
+  const slideStartXRef = useRef(0);
+  const slideDxRef = useRef(0);
+  const slideTrackWidthRef = useRef(0);
 
   const hasEscalatedRef = useRef(Boolean(initialActive));
 
@@ -174,6 +202,64 @@ export function SosCountdownScreen({
     onClose(false);
   };
 
+  const handleSlidePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    slideStartXRef.current = event.clientX;
+    slideDxRef.current = 0;
+    slideTrackWidthRef.current = event.currentTarget.clientWidth;
+    setIsSliding(true);
+    setSlideArmed(false);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture tidak didukung; gerakan hanya terbaca di dalam trek.
+    }
+  };
+
+  const handleSlidePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!isSliding) return;
+    const trackWidth =
+      slideTrackWidthRef.current || event.currentTarget.clientWidth;
+    const dx = event.clientX - slideStartXRef.current;
+    slideDxRef.current = dx;
+    setSlideProgress(
+      Math.min(maxSlideTravelPx(trackWidth), Math.max(0, dx)),
+    );
+  };
+
+  const handleSlidePointerEnd = () => {
+    if (!isSliding) return;
+    setIsSliding(false);
+    const trackWidth = slideTrackWidthRef.current;
+    if (trackWidth > 0 && slideDxRef.current >= trackWidth * SLIDE_CANCEL_THRESHOLD) {
+      handleCancelCountdown();
+      return;
+    }
+    setSlideProgress(0);
+  };
+
+  const handleSlideKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      setSlideProgress(maxSlideTravelPx(event.currentTarget.clientWidth));
+      setSlideArmed(true);
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (slideArmed) {
+        handleCancelCountdown();
+      }
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setSlideProgress(0);
+      setSlideArmed(false);
+    }
+  };
+
   const handleResolveActiveSos = async () => {
     await circleService.resolveActiveSos();
     lockscreenWidgetService.syncHomescreenWidgetState(false);
@@ -184,7 +270,7 @@ export function SosCountdownScreen({
     const redBg = isRedStrobePhase;
     return (
       <div
-        className={`bw-lock-x fixed inset-0 z-50 overflow-y-auto overflow-x-hidden px-4 py-5 transition-colors duration-150 ${
+        className={`bw-fade-in bw-lock-x fixed inset-0 z-50 overflow-y-auto overflow-x-hidden px-4 py-5 transition-colors duration-150 ${
           redBg ? 'bg-red-600' : 'bg-white dark:bg-slate-950'
         }`}
       >
@@ -244,18 +330,42 @@ export function SosCountdownScreen({
           />
 
           <div className="pb-1">
-            <button
-              type="button"
-              onClick={handleCancelCountdown}
-              className={`w-full h-[64px] rounded-[18px] shadow-md border-[2.5px] flex items-center justify-center gap-2.5 text-[17px] sm:text-[18px] font-black tracking-wide cursor-pointer ${
-                redBg
-                  ? 'bg-white text-red-600 border-red-800 hover:bg-red-50'
-                  : 'bg-red-600 text-white border-red-900 hover:bg-red-700'
+            <div
+              role="slider"
+              tabIndex={0}
+              aria-label="Geser untuk Membatalkan SOS"
+              onPointerDown={handleSlidePointerDown}
+              onPointerMove={handleSlidePointerMove}
+              onPointerUp={handleSlidePointerEnd}
+              onPointerCancel={handleSlidePointerEnd}
+              onPointerLeave={handleSlidePointerEnd}
+              onKeyDown={handleSlideKeyDown}
+              onContextMenu={(event) => event.preventDefault()}
+              className={`relative h-[64px] rounded-full border-[2.5px] select-none touch-none cursor-grab overflow-hidden focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-400/70 ${
+                redBg ? 'bg-white border-red-800' : 'bg-red-600 border-red-900'
               }`}
             >
-              <X className="w-6 h-6" />
-              CANCEL · BATALKAN SOS
-            </button>
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 flex items-center justify-center text-[17px] sm:text-[18px] font-black tracking-wide transition-opacity duration-150 ${
+                  redBg ? 'text-red-600' : 'text-white'
+                } ${isSliding || slideArmed ? 'opacity-100' : 'opacity-60'}`}
+              >
+                Geser untuk Membatalkan SOS
+              </span>
+              <span
+                aria-hidden="true"
+                className="absolute top-[4px] left-[4px] w-14 h-14 rounded-full bg-red-600 text-white border-2 border-white shadow-md flex items-center justify-center"
+                style={{
+                  transform: `translateX(${slideProgress}px)`,
+                  transition: isSliding
+                    ? 'none'
+                    : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+              >
+                <X className="w-6 h-6" />
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -268,7 +378,7 @@ export function SosCountdownScreen({
   });
 
   return (
-    <div className="bw-lock-x fixed inset-0 z-50 bg-white dark:bg-slate-950 flex flex-col">
+    <div className="bw-fade-in bw-lock-x fixed inset-0 z-50 bg-white dark:bg-slate-950 flex flex-col">
       <header className="bg-red-600 text-white px-5 py-4 flex items-center justify-between shadow-xs">
         <h2 className="text-lg font-bold tracking-tight">SOS DARURAT AKTIF</h2>
         <button

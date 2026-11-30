@@ -21,7 +21,11 @@ import {
 import { isIncidentActive, type EmergencyIncident } from '../models/emergencyIncident';
 import type { UserProfile } from '../models/userProfile';
 import { usePressAndHold } from '../hooks/usePressAndHold';
-import { vibrate } from '../utils/sosFeedback';
+import {
+  startHoldVibration,
+  stopHoldVibration,
+  vibrate,
+} from '../utils/sosFeedback';
 import {
   SOS_COUNTDOWN_SECONDS,
   SOS_HOLD_MS,
@@ -118,15 +122,34 @@ export function EmergencyDirectoryScreen({
   // Dipakai oleh dua jalur: gestur tahan 3 detik dan tap singkat.
   const triggerSos = () => {
     vibrate('confirm');
+    // Saat SOS sudah aktif, ketukan hanya memberi konfirmasi getar: panel
+    // hitung mundur / panel SOS aktif tidak boleh dibuka lagi dari sini.
+    if (isSosActive) {
+      return;
+    }
     onTriggerOneTapSos();
   };
 
   const sosHold = usePressAndHold({
     holdMs: SOS_HOLD_MS,
-    onPressStart: () => vibrate('tap'),
-    onHoldTick: () => vibrate('tick'),
+    onPressStart: () => {
+      vibrate('tap');
+      startHoldVibration();
+    },
+    onRelease: stopHoldVibration,
     // Tahan penuh 3 detik = konfirmasi fisik: langsung aktifkan SOS.
-    onHoldComplete: onHoldActivateSos ?? triggerSos,
+    onHoldComplete: () => {
+      stopHoldVibration();
+      if (isSosActive) {
+        vibrate('confirm');
+        return;
+      }
+      if (onHoldActivateSos) {
+        onHoldActivateSos();
+      } else {
+        triggerSos();
+      }
+    },
     onTap: triggerSos,
   });
 
@@ -213,7 +236,7 @@ export function EmergencyDirectoryScreen({
                 onContextMenu={(event) => event.preventDefault()}
                 aria-label={
                   isSosActive
-                    ? 'SOS sedang aktif. Buka panel SOS aktif'
+                    ? 'SOS sedang aktif. Gunakan tombol Matikan SOS di bawah.'
                     : `Tahan ${SOS_HOLD_SECONDS} detik untuk langsung mengaktifkan SOS, atau ketuk sekali untuk hitung mundur`
                 }
                 className="relative w-44 h-44 rounded-full bg-red-600 hover:bg-red-700 active:scale-95 text-white shadow-xl shadow-red-600/30 flex flex-col items-center justify-center cursor-pointer transition-all select-none touch-none"
@@ -249,7 +272,7 @@ export function EmergencyDirectoryScreen({
         </div>
 
         {/* Panggilan Darurat Langsung: Polisi 110, Ambulans 119, Damkar 113 */}
-        <SosTriCall />
+        <SosTriCall originLatitude={currentLatitude} originLongitude={currentLongitude} hasGpsFix={true} />
 
         {/* Menu Cepat Kirim SOS ke WhatsApp Darurat (Maks. 7 Kontak) */}
         <WhatsappSosSenderPanel

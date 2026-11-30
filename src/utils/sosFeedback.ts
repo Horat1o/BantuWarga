@@ -160,3 +160,100 @@ export function vibrate(pattern: SosVibrationPattern): void {
   }
   playWeb(pattern);
 }
+
+/** Durasi satu denyut getaran tahan (ms). */
+const HOLD_VIBRATION_DURATION_MS = 900;
+/** Selang antar denyut getaran tahan (ms) — denyut terasa nyaris bersambung. */
+const HOLD_VIBRATION_INTERVAL_MS = 950;
+
+let holdVibrationInterval: number | null = null;
+
+function clearHoldVibrationInterval(): void {
+  if (holdVibrationInterval === null) return;
+  try {
+    window.clearInterval(holdVibrationInterval);
+  } catch (error) {
+    console.warn(
+      '[BantuWarga] Gagal membersihkan interval getaran tahan:',
+      error,
+    );
+  }
+  holdVibrationInterval = null;
+}
+
+/** Satu denyut getaran panjang di web; diam saja bila tak didukung. */
+function pulseHoldVibrationWeb(): void {
+  try {
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.vibrate === 'function'
+    ) {
+      navigator.vibrate(HOLD_VIBRATION_DURATION_MS);
+    }
+  } catch (error) {
+    console.warn('[BantuWarga] Getaran tahan web gagal dipicu:', error);
+  }
+}
+
+/** Satu denyut getaran panjang di native; jatuh ke web bila gagal. */
+function pulseHoldVibrationNative(): void {
+  try {
+    void Haptics.vibrate({ duration: HOLD_VIBRATION_DURATION_MS }).catch(
+      (error) => {
+        console.warn(
+          '[BantuWarga] Getaran tahan native gagal, memakai web:',
+          error,
+        );
+        pulseHoldVibrationWeb();
+      },
+    );
+  } catch (error) {
+    console.warn('[BantuWarga] Getaran tahan native error:', error);
+    pulseHoldVibrationWeb();
+  }
+}
+
+/**
+ * Mulai getaran panjang nyaris berkesinambungan selama tombol SOS ditahan:
+ * denyut 900 ms diulang tiap 950 ms, dengan denyut pertama langsung saat mulai.
+ * Idempoten: memanggil ulang hanya menyegarkan denyut pertama. Tidak pernah
+ * melempar error — kegagalan dicatat ke log dan getaran dilewati saja.
+ */
+export function startHoldVibration(): void {
+  try {
+    stopHoldVibration();
+    if (isNativePlatform()) {
+      pulseHoldVibrationNative();
+    } else {
+      pulseHoldVibrationWeb();
+    }
+    if (typeof window === 'undefined') return;
+    holdVibrationInterval = window.setInterval(() => {
+      if (isNativePlatform()) {
+        pulseHoldVibrationNative();
+      } else {
+        pulseHoldVibrationWeb();
+      }
+    }, HOLD_VIBRATION_INTERVAL_MS);
+  } catch (error) {
+    console.warn('[BantuWarga] Getaran tahan gagal dimulai:', error);
+  }
+}
+
+/**
+ * Hentikan getaran tahan; di web juga membatalkan getaran yang sedang berjalan.
+ * Aman dipanggil berulang kali dan tidak pernah melempar error.
+ */
+export function stopHoldVibration(): void {
+  try {
+    clearHoldVibrationInterval();
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.vibrate === 'function'
+    ) {
+      navigator.vibrate(0);
+    }
+  } catch (error) {
+    console.warn('[BantuWarga] Gagal menghentikan getaran tahan:', error);
+  }
+}

@@ -16,6 +16,8 @@ export interface UsePressAndHoldParams {
   onTap?: () => void;
   /** Dipanggil begitu jari menyentuh tombol, untuk feedback awal. */
   onPressStart?: () => void;
+  /** Dipanggil saat tombol dilepas sebelum durasi tahan tercapai. */
+  onRelease?: () => void;
   /** Dipanggil berkala selama tombol ditahan, untuk getaran progres. */
   onHoldTick?: () => void;
   /** Selang antar onHoldTick (milidetik). */
@@ -40,6 +42,8 @@ export interface PressAndHoldHandlers {
  * Gestur "tahan untuk picu": selesai tepat saat durasi tercapai, dibatalkan bila
  * jari bergeser terlalu jauh, dan tetap meneruskan tap singkat lewat onClick
  * (sehingga akses keyboard/tombol tetap berfungsi seperti sebelumnya).
+ * onRelease hanya dipanggil saat tombol dilepas ketika gestur masih aktif,
+ * sehingga pelepasan setelah tahan selesai tidak menembak dua kali.
  *
  * Sengaja tidak memakai state progres per-frame: cincin progres dianimasikan
  * lewat CSS agar tidak memicu re-render 60 fps.
@@ -49,6 +53,7 @@ export function usePressAndHold({
   onHoldComplete,
   onTap,
   onPressStart,
+  onRelease,
   onHoldTick,
   holdTickMs = 700,
   moveTolerancePx = 14,
@@ -69,6 +74,8 @@ export function usePressAndHold({
   tapRef.current = onTap;
   const pressStartRef = useRef(onPressStart);
   pressStartRef.current = onPressStart;
+  const releaseRef = useRef(onRelease);
+  releaseRef.current = onRelease;
   const holdTickRef = useRef(onHoldTick);
   holdTickRef.current = onHoldTick;
   const holdTickMsRef = useRef(holdTickMs);
@@ -90,9 +97,15 @@ export function usePressAndHold({
   }, []);
 
   const stopGesture = useCallback(() => {
+    const wasActive = isActiveRef.current;
     isActiveRef.current = false;
     clearTimer();
     setIsHolding(false);
+    // Beri tahu pelepasan hanya bila gestur masih aktif saat tombol dilepas;
+    // setelah tahan selesai, onHoldComplete sudah menangani akhirannya.
+    if (wasActive) {
+      releaseRef.current?.();
+    }
   }, [clearTimer]);
 
   useEffect(() => clearTimer, [clearTimer]);
