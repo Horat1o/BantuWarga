@@ -35,6 +35,16 @@ export function useCircleNotifications({
   const lowBatteryAlertedRef = useRef<Set<string>>(new Set());
   const lastCircleSosIdRef = useRef<string | null>(null);
 
+  // Baseline "anggota baru" harus dimulai ulang saat akun berganti (login
+  // ulang / ganti akun): tanpa reset, snapshot pertama untuk akun baru akan
+  // dianggap "anggota yang baru bergabung" dan memicu notifikasi palsu. Efek
+  // ini sengaja dideklarasikan PALING AWAL supaya berjalan sebelum efek
+  // anggota-baru di bawah pada commit yang sama.
+  useEffect(() => {
+    hasSeededMembersRef.current = false;
+    knownMemberIdsRef.current = new Set();
+  }, [selfUserId]);
+
   // 1. Anggota baru bergabung.
   useEffect(() => {
     if (!enabled) return;
@@ -94,6 +104,15 @@ export function useCircleNotifications({
       return;
     }
     if (activeIncident.victimUserId === selfUserId) return;
+    // Insiden berganti ke id berbeda (mis. setelah login ulang): mulai
+    // penilaian dari nol supaya id yang tersisa dari konteks sebelumnya
+    // tidak menekan/mencampur notifikasi insiden yang baru aktif.
+    if (
+      lastCircleSosIdRef.current !== null &&
+      lastCircleSosIdRef.current !== activeIncident.incidentId
+    ) {
+      lastCircleSosIdRef.current = null;
+    }
     if (lastCircleSosIdRef.current === activeIncident.incidentId) return;
 
     lastCircleSosIdRef.current = activeIncident.incidentId;

@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import {
   LocalNotifications,
   type Channel,
+  type LocalNotificationSchema,
 } from '@capacitor/local-notifications';
 
 /**
@@ -10,6 +11,22 @@ import {
  * Di perangkat Android memakai @capacitor/local-notifications (butuh izin
  * POST_NOTIFICATIONS pada Android 13+ dan sebuah notification channel). Di web
  * jatuh kembali ke Notification API seperti sebelumnya.
+ *
+ * ROUTING TAP NOTIFIKASI (di mana ketukan notifikasi diarahkan):
+ * - Notifikasi benturan native TIDAK dikirim lewat service ini. Android
+ *   (BantuWargaGuardService.postImpactNotification, PendingIntent ACTION_VIEW)
+ *   dan iOS (BantuWargaGuardPlugin.scheduleImpactNotification + AppDelegate
+ *   sebagai UNUserNotificationCenterDelegate) mem-posting sendiri dengan deep
+ *   link `bantuwarga://open/?sos=1&source=fall`.
+ * - Deep link tersebut dibaca `src/App.tsx` lewat listener `appUrlOpen` /
+ *   `getLaunchUrl` Capacitor dan diarahkan ke hitung mundur SOS dengan sumber
+ *   `SosTriggerSource.fallDetector` (lihat handleUrl di App.tsx).
+ * - Notifikasi lokal dari service ini (SOS Circle, anggota baru, baterai
+ *   kritis) tidak memasang payload deep link: di Capacitor Android, ketukan
+ *   notifikasi lokal membuka aplikasi secara default (content intent ke
+ *   MainActivity). Bila kelak butuh routing khusus per jenis notifikasi,
+ *   daftarkan listener `localNotificationActionPerformed` di sini — jangan
+ *   menambahkan logika tap baru ke App.tsx.
  */
 
 export type NotificationPermissionState =
@@ -56,6 +73,10 @@ const ALERT_CHANNEL: Channel = {
   lightColor: '#DC2626',
   // Suara kustom dari res/raw/bantuwarga_alert.wav. Channel lama tanpa suara
   // tidak bisa diubah lagi oleh Android, karena itu id channel dinaikkan.
+  // JANGAN mengubah nilai 'bantuwarga_alert' maupun CHANNEL_ID: channel
+  // Android immutable setelah dibuat (mengubah suara/konfigurasi butuh id
+  // channel baru + migrasi seluruh pengguna). File suaranya wajib tetap ada
+  // di res/raw/bantuwarga_alert.wav.
   sound: 'bantuwarga_alert',
 };
 
@@ -79,10 +100,19 @@ function isNativePlatform(): boolean {
 function mapNativePermission(
   display: string | undefined,
 ): NotificationPermissionState {
-  if (display === 'granted') return 'granted';
-  if (display === 'denied') return 'denied';
-  if (display === 'unsupported') return 'unsupported';
-  return 'prompt';
+  // Pertahanan: nilai `display` native apa pun yang tidak dikenal (termasuk
+  // 'prompt-with-rationale' dari Capacitor atau nilai baru di versi mendatang)
+  // dipetakan ke 'prompt' supaya izin masih bisa diminta.
+  switch (display) {
+    case 'granted':
+      return 'granted';
+    case 'denied':
+      return 'denied';
+    case 'unsupported':
+      return 'unsupported';
+    default:
+      return 'prompt';
+  }
 }
 
 export class NotificationService {
@@ -102,6 +132,17 @@ export class NotificationService {
     if (Notification.permission === 'granted') return 'granted';
     if (Notification.permission === 'denied') return 'denied';
     return 'prompt';
+  }
+
+  /**
+   * Periksa ulang izin notifikasi langsung dari OS. Service ini tidak
+   * menyimpan cache izin (setiap panggilan membaca status terbaru), jadi
+   * hasilnya selalu segar; method ini disediakan sebagai API eksplisit untuk
+   * pemanggil seperti wizard izin / halaman Profil, mis. setelah pengguna
+   * kembali dari layar Pengaturan aplikasi.
+   */
+  async refreshPermissionState(): Promise<NotificationPermissionState> {
+    return this.getPermissionState();
   }
 
   async requestPermission(): Promise<NotificationPermissionState> {
@@ -137,10 +178,18 @@ export class NotificationService {
   private async ensureChannel(): Promise<void> {
     if (!isNativePlatform() || this.channelReady) return;
     try {
+      // createChannel idempoten: bila channel sudah ada, panggilan sukses
+      // tanpa mengubah apa pun (channel Android immutable setelah dibuat).
       await LocalNotifications.createChannel(ALERT_CHANNEL);
       this.channelReady = true;
-    } catch {
-      // Abaikan: channel mungkin sudah ada atau platform tidak mendukung.
+    } catch (error) {
+      // Kegagalan sungguhan (bukan "channel sudah ada"): jangan tandai ready
+      // supaya notify() berikutnya mencoba membuat ulang channel.
+      this.channelReady = false;
+      console.warn(
+        `[BantuWarga] Gagal membuat channel notifikasi "${CHANNEL_ID}":`,
+        error,
+      );
     }
   }
 
@@ -152,8 +201,15 @@ export class NotificationService {
   private async ensurePermissionForDelivery(): Promise<boolean> {
     const state = await this.getPermissionState();
     if (state === 'granted') return true;
+    // 'denied' / 'unsupported': JANGAN meminta izin lagi. OS hanya mengizinkan
+    // satu prompt per aplikasi; memanggil requestPermission pada status ini
+    // tidak memunculkan dialog kedua dan bisa membingungkan alur darurat.
+    // Pengguna harus membuka Pengaturan aplikasi.
     if (state !== 'prompt') return false;
+    // Web: tidak boleh meminta izin otomatis tanpa gestur pengguna.
     if (!isNativePlatform()) return false;
+    // Native dengan status 'prompt': minta izin tepat satu kali (Android 13+
+    // dan iOS). Ini satu-satunya jalur yang boleh memicu dialog izin.
     const next = await this.requestPermission();
     return next === 'granted';
   }
@@ -170,31 +226,54 @@ export class NotificationService {
     if (last !== undefined && now - last < windowMs) {
       return;
     }
+    // Timestamp dedup dicatat SEBELUM penjadwalan, bukan setelah sukses.
+    // Pilihan disengaja: bila pengiriman gagal (izin/plugin bermasalah),
+    // percobaan berulang dari snapshot Firestore tetap ter-throttle sehingga
+    // tidak menyemprot spam notifikasi.
     this.lastNotifiedAt.set(key, now);
 
     if (isNativePlatform()) {
       const permitted = await this.ensurePermissionForDelivery();
       if (!permitted) return;
       await this.ensureChannel();
+
+      const notification: LocalNotificationSchema = {
+        id: toNotificationId(key),
+        title: params.title,
+        body: params.body,
+        channelId: CHANNEL_ID,
+        group: NOTIFICATION_GROUP,
+        // Bukan ringkasan grup: setiap peringatan tampil sendiri-sendiri.
+        groupSummary: false,
+        // iOS: false = notifikasi tetap boleh tampil saat aplikasi di depan.
+        silent: false,
+        autoCancel: true,
+        // Notifikasi darurat harus langsung tampil; jangan menunggu izin
+        // exact alarm (Android 12+) yang bisa membuka layar pengaturan.
+        isExactNotification: false,
+        // Tunda ~350 ms lalu tampilkan: tanpa izin exact alarm, alarm inexact
+        // boleh tertunda oleh sistem, tapi jeda kecil membuat notifikasi
+        // muncul segera dan andal tanpa dialog pengaturan tambahan.
+        schedule: { at: new Date(Date.now() + 350) },
+        extra: params.extra,
+      };
+
       try {
-        await LocalNotifications.schedule({
-          notifications: [
-            {
-              id: toNotificationId(key),
-              title: params.title,
-              body: params.body,
-              channelId: CHANNEL_ID,
-              group: NOTIFICATION_GROUP,
-              autoCancel: true,
-              // Notifikasi darurat harus langsung tampil; jangan menunggu izin
-              // exact alarm (Android 12+) yang bisa membuka layar pengaturan.
-              isExactNotification: false,
-              extra: params.extra,
-            },
-          ],
-        });
-      } catch {
-        // Abaikan bila izin belum diberikan atau penjadwalan gagal.
+        await LocalNotifications.schedule({ notifications: [notification] });
+      } catch (firstError) {
+        // Penjadwalan bisa gagal bila channel belum terdaftar (mis. data
+        // aplikasi baru dihapus) atau plugin belum siap. Pastikan channel
+        // (ensureChannel mencoba ulang bila sebelumnya gagal), lalu coba
+        // sekali lagi sebelum menyerah.
+        await this.ensureChannel();
+        try {
+          await LocalNotifications.schedule({ notifications: [notification] });
+        } catch (secondError) {
+          console.warn(
+            '[BantuWarga] Gagal menjadwalkan notifikasi lokal:',
+            secondError,
+          );
+        }
       }
       return;
     }
@@ -204,9 +283,14 @@ export class NotificationService {
         typeof Notification !== 'undefined' &&
         Notification.permission === 'granted'
       ) {
+        // Bila permission masih 'default', sengaja TIDAK meminta izin
+        // otomatis: browser mewajibkan gestur pengguna (ditangani wizard izin).
         new Notification(params.title, {
           body: params.body,
           tag: key,
+          // Ikon opsional dari public/apple-touch-icon.png; browser yang
+          // tidak mendukung opsi ini akan mengabaikannya.
+          icon: '/apple-touch-icon.png',
         });
       }
     } catch {
