@@ -7,7 +7,8 @@
     "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview --host 0.0.0.0 --port 3000"
+    "preview": "vite preview --host 0.0.0.0 --port 3000",
+    "deploy:web": "npm run build && npx firebase-tools deploy --only hosting"
   },
   "dependencies": {
     "@capacitor-firebase/authentication": "^8.6.0",

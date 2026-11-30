@@ -25,3 +25,7 @@ apk-latest/
 
 !android/app/debug.keystore
 !ios/App/App/GoogleService-Info.plist
+
+# Firebase CLI
+.firebase/
+firebase-debug.log*

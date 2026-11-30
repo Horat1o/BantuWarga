@@ -23,6 +23,7 @@ export default defineConfig({
         short_name: 'BantuWarga',
         description:
           'Aplikasi keselamatan pribadi, pemantauan circle 24/7, dan respons darurat komunitas berbasis lokasi terkini.',
+        lang: 'id',
         theme_color: '#0F172A',
         background_color: '#F8FAFC',
         display: 'standalone',

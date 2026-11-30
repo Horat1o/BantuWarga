@@ -124,3 +124,77 @@ Workflow iOS menjalankan `npm ci --legacy-peer-deps`, `npm run build`, `npx cap 
 `xcodebuild` Release unsigned, mengemas `App.app` ke `Payload/` + `BantuWarga-ios-unsigned.ipa`,
 lalu mengunggahnya sebagai artefak `BantuWarga-ios-unsigned-ipa`.
 
+## Deploy Web/PWA (Firebase Hosting)
+
+Aplikasi web/PWA dideploy ke project Firebase **`bantu-warga-73529`** — project yang sama dengan
+konfigurasi native Android/iOS. [firebase.json](firebase.json) memakai `public: "dist"`, rewrite SPA
+`** -> /index.html`, dan header cache terpisah untuk aset ber-hash (`/assets/**` immutable),
+`index.html`/`sw.js` (no-cache), serta `manifest.webmanifest`. [.firebaserc](.firebaserc) mengarahkan
+default project ke `bantu-warga-73529`. Konfigurasi ini **hanya** berisi `hosting`, sehingga aturan
+Firestore (`firestore.rules`) tidak ikut tertimpa saat deploy `--only hosting`.
+
+### Prasyarat
+
+1. Masuk ke Firebase CLI: `npx firebase-tools login`.
+2. Siapkan variabel Firebase **Web SDK untuk project `bantu-warga-73529`** sebelum build (nilai bisa
+   diambil dari Firebase Console → Project settings → Your apps → Web app):
+
+   ```bash
+   export VITE_FIREBASE_API_KEY="..."
+   export VITE_FIREBASE_AUTH_DOMAIN="bantu-warga-73529.firebaseapp.com"
+   export VITE_FIREBASE_PROJECT_ID="bantu-warga-73529"
+   export VITE_FIREBASE_STORAGE_BUCKET="bantu-warga-73529.firebasestorage.app"
+   export VITE_FIREBASE_MESSAGING_SENDER_ID="1039253302523"
+   export VITE_FIREBASE_APP_ID="1:1039253302523:web:..."
+   # opsional: VITE_FIREBASE_DATABASE_ID, VITE_FIREBASE_MEASUREMENT_ID
+   ```
+
+   Tanpa variabel ini build web berjalan tetapi Firebase tidak terinisialisasi
+   (`Firebase not initialized because required VITE_FIREBASE_* variables are missing`), sehingga
+   login Google web tidak akan berfungsi. File `firebase-applet-config.json` bukan pengganti
+   konfigurasi project ini.
+
+### Deploy
+
+```bash
+npm ci --legacy-peer-deps
+npm run deploy:web
+# setara dengan:
+# npm run build && npx firebase-tools deploy --only hosting
+```
+
+Site default tersedia di `https://bantu-warga-73529.web.app` dan
+`https://bantu-warga-73529.firebaseapp.com` (atau domain kustom yang Anda pasang).
+
+### Aktifkan login Google untuk domain hosting
+
+Buka **Firebase Console → Authentication → Settings → Authorized domains**, lalu pastikan domain
+berikut terdaftar (tambahkan bila belum ada):
+
+- `bantu-warga-73529.web.app`
+- `bantu-warga-73529.firebaseapp.com`
+- domain kustom Anda, jika memakai custom domain
+
+Di **Google Cloud Console → APIs & Services → Credentials**, pastikan OAuth client Web memuat
+*Authorized JavaScript origins* untuk domain yang sama. Tanpa langkah ini Google Sign-In web akan
+gagal dengan `auth/unauthorized-domain`.
+
+### Memasang PWA di iPhone (Safari)
+
+1. Buka `https://bantu-warga-73529.web.app` lewat **Safari** di iPhone.
+2. Ketuk tombol **Share** (kotak dengan panah ke atas).
+3. Pilih **Add to Home Screen** → **Add**.
+4. Ikon BantuWarga (dari `apple-touch-icon.png` 180×180) muncul di layar utama dan aplikasi terbuka
+   dalam mode standalone (`display: standalone`) tanpa address bar.
+
+Metadata iOS sudah disiapkan di [index.html](index.html): `viewport-fit=cover`,
+`apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style`,
+`apple-mobile-web-app-title`, dan `apple-touch-icon`. Manifest PWA (ikon 192/512 + maskable,
+`start_url`, `scope`, dan shortcut SOS) dihasilkan `vite-plugin-pwa` ke
+`dist/manifest.webmanifest` saat build.
+
+> Login Google di web memakai `signInWithPopup` dengan `prompt: 'select_account'` (user gesture),
+> sedangkan Android/iOS memakai jalur native **`Capacitor.isNativePlatform()` +
+> `signInWithGoogle({ useCredentialManager: false })`** yang tidak diubah.
+
+
