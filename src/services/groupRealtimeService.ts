@@ -1284,6 +1284,12 @@ class CircleRealtimeService {
     const prevIncident = this.activeIncident;
     if (prevIncident) {
       const victimId = prevIncident.victimUserId;
+
+      // Optimistis: UI langsung tenang saat tombol "Matikan SOS" ditekan,
+      // tanpa menunggu penulisan Firestore selesai (terasa lambat sebelumnya).
+      this.activeIncident = null;
+      this.emitIncident();
+
       this.realActiveSosBeacons.delete(prevIncident.incidentId);
       this.emitActiveSosBeacons();
 
@@ -1357,9 +1363,6 @@ class CircleRealtimeService {
           }
         }
       }
-
-      this.activeIncident = null;
-      this.emitIncident();
     }
 
     if (this.activeCommunityAlert) {

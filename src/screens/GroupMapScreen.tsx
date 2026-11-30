@@ -1890,22 +1890,25 @@ export function GroupMapScreen({
         </div>
       )}
 
-      {/* Modal: Circle Switcher */}
+      {/* Dropdown Circle dari atas (bukan bottom sheet): muncul di bawah tombol
+          Circle kiri-atas, tidak menutupi seluruh layar, dan langsung tertutup
+          saat area di luar dropdown diketuk (click-outside). */}
       {showCircleSwitcherSheet && (
-        <div
-          className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => {
-            setCircleActionError(null);
-            setConfirmLeaveCircleId(null);
-            setShowCircleSwitcherSheet(false);
-          }}
-        >
+        <>
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-30 bw-fade-in"
+            onClick={() => {
+              setCircleActionError(null);
+              setConfirmLeaveCircleId(null);
+              setShowCircleSwitcherSheet(false);
+            }}
+          />
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="circle-switcher-title"
-            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3"
-            onClick={(e) => e.stopPropagation()}
+            className="bw-popup-top fixed left-3 top-[60px] z-40 w-[calc(100vw-24px)] max-w-md max-h-[72vh] overflow-y-auto bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h3
@@ -2143,7 +2146,7 @@ export function GroupMapScreen({
               </button>
             </div>
           </div>
-        </div>
+        </>
       )}
 
       {/* Modal: Member Detail Sheet */}

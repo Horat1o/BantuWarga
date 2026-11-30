@@ -1,5 +1,11 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+} from 'lucide-react';
 import type { LocationHistoryPoint } from '../models/locationHistoryPoint';
 import { isMemberLowBattery, type MemberLocation } from '../models/memberLocation';
 import {
@@ -41,6 +47,16 @@ interface CircleLeafletMapProps {
 
 /** Jarak maksimum antar anggota agar dianggap satu titik (meter). */
 const MEMBER_CLUSTER_RADIUS_METERS = 30;
+
+/** Jumlah maksimal indikator tepi peta yang dirender sekaligus. */
+const MAX_EDGE_INDICATORS = 6;
+
+interface EdgeMemberIndicator {
+  member: MemberLocation;
+  leftPct: number;
+  topPct: number;
+  side: 'top' | 'bottom' | 'left' | 'right';
+}
 
 function escapeHtml(input: string): string {
   return input
@@ -148,39 +164,29 @@ function buildMemberDivIcon(
   const isSelf = m.userId === currentUserId;
   const labelText = isSelf ? `${firstName} (Saya)` : firstName;
 
-  const ringColor = m.isEmergency
+  const bubbleBg = isDark ? '#0F172A' : '#FFFFFF';
+  const bubbleBorder = m.isEmergency
     ? '#DC2626'
     : lowBat
       ? '#D97706'
       : isDark
-        ? '#E2E8F0'
-        : '#0F172A';
-  const ringBg = m.isEmergency
-    ? '#DC2626'
-    : lowBat
-      ? '#D97706'
-      : isDark
-        ? '#0F172A'
-        : '#FFFFFF';
-
-  const initial = escapeHtml((displayName[0] || '?').toUpperCase());
-  const badgeBg = isDark ? '#0F172A' : '#FFFFFF';
-  const badgeBorder = lowBat
-    ? '#D97706'
-    : isDark
-      ? '#334155'
-      : '#E2E8F0';
-  const badgeText = lowBat
+        ? '#334155'
+        : '#E2E8F0';
+  const labelColor = isDark ? '#F8FAFC' : '#0F172A';
+  const metaColor = isDark ? '#CBD5E1' : '#475569';
+  const batteryColor = lowBat
     ? isDark
       ? '#FBBF24'
       : '#B45309'
-    : isDark
-      ? '#F8FAFC'
-      : '#0F172A';
+    : m.isEmergency
+      ? '#DC2626'
+      : metaColor;
+
+  const initial = escapeHtml((displayName[0] || '?').toUpperCase());
 
   const avatarInner = m.avatarPath
-    ? `<img src="${escapeHtml(m.avatarPath)}" alt="${firstName}" style="width:36px;height:36px;border-radius:9999px;object-fit:cover;display:block;" />`
-    : `<div style="width:36px;height:36px;border-radius:9999px;background:${escapeHtml(m.avatarColorHex || '#0F172A')};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;">${initial}</div>`;
+    ? `<img src="${escapeHtml(m.avatarPath)}" alt="${firstName}" style="width:30px;height:30px;border-radius:9999px;object-fit:cover;display:block;" />`
+    : `<div style="width:30px;height:30px;border-radius:9999px;background:${escapeHtml(m.avatarColorHex || '#0F172A')};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;">${initial}</div>`;
 
   const pulseClass = m.isEmergency ? 'animate-pulse' : '';
 
@@ -188,13 +194,18 @@ function buildMemberDivIcon(
     formatBatteryBadgeText(m.batteryLevel, m.isCharging),
   );
 
+  // Bubble komik: kotak membulat + ekor ::after (di index.css) yang mengerucut
+  // tepat ke titik koordinat anggota (iconAnchor di ujung bawah ekor).
   const html = `
-    <div class="flex flex-col items-center cursor-pointer select-none ${pulseClass}" style="width:128px;">
-      <div style="padding:2px;border-radius:9999px;background:${ringBg};border:2px solid ${ringColor};box-shadow:0 2px 6px rgba(15,23,42,0.28);">
-        ${avatarInner}
-      </div>
-      <div style="margin-top:2px;padding:2px 6px;border-radius:6px;background:${badgeBg};border:1px solid ${badgeBorder};font-size:10px;font-weight:700;color:${badgeText};white-space:nowrap;max-width:126px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 3px rgba(15,23,42,0.2);">
-        ${labelText} · ${batteryLabel}
+    <div class="bw-member-bubble ${pulseClass}" style="width:132px;--bw-bubble-bg:${bubbleBg};--bw-bubble-border:${bubbleBorder};">
+      <div style="display:flex;align-items:center;gap:7px;">
+        <div style="flex-shrink:0;padding:2px;border-radius:9999px;background:${bubbleBg};border:2px solid ${bubbleBorder};box-shadow:0 1px 4px rgba(15,23,42,0.25);">
+          ${avatarInner}
+        </div>
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:11px;font-weight:800;color:${labelColor};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:84px;">${labelText}</div>
+          <div style="margin-top:1px;font-size:9px;font-weight:700;color:${batteryColor};white-space:nowrap;">${batteryLabel}</div>
+        </div>
       </div>
     </div>
   `;
@@ -202,8 +213,9 @@ function buildMemberDivIcon(
   return L.divIcon({
     html,
     className: 'bw-member-marker-wrapper',
-    iconSize: [128, 72],
-    iconAnchor: [64, 36],
+    iconSize: [132, 52],
+    // Ujung ekor (9px di bawah bubble) menempel persis di koordinat.
+    iconAnchor: [66, 61],
   });
 }
 
@@ -231,13 +243,6 @@ function buildMemberClusterDivIcon(
       : isDark
         ? '#E2E8F0'
         : '#0F172A';
-  const ringBg = anyEmergency
-    ? '#DC2626'
-    : lowBat
-      ? '#D97706'
-      : isDark
-        ? '#0F172A'
-        : '#FFFFFF';
   const badgeBg = isDark ? '#0F172A' : '#FFFFFF';
   const badgeText = isDark ? '#F8FAFC' : '#0F172A';
 
@@ -246,15 +251,16 @@ function buildMemberClusterDivIcon(
     : `<div style="width:36px;height:36px;border-radius:9999px;background:${escapeHtml(anchor.avatarColorHex || '#0F172A')};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;">${initial}</div>`;
 
   const html = `
-    <div class="flex flex-col items-center cursor-pointer select-none" style="width:150px;">
-      <div style="position:relative;width:44px;height:44px;display:flex;align-items:center;justify-content:center;">
-        <div style="padding:2px;border-radius:9999px;background:${ringBg};border:2px solid ${ringColor};box-shadow:0 2px 6px rgba(15,23,42,0.28);">
+    <div class="bw-cluster-bubble" style="width:156px;--bw-bubble-bg:${badgeBg};--bw-bubble-border:${isDark ? '#334155' : '#E2E8F0'};">
+      <div style="display:flex;align-items:center;gap:7px;">
+        <div style="position:relative;flex-shrink:0;padding:2px;border-radius:9999px;background:${badgeBg};border:2px solid ${ringColor};box-shadow:0 1px 4px rgba(15,23,42,0.25);">
           ${avatarInner}
+          <span style="position:absolute;top:-7px;right:-9px;min-width:21px;height:21px;padding:0 5px;border-radius:9999px;background:#DC2626;color:#FFFFFF;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid ${isDark ? '#0F172A' : '#FFFFFF'};box-shadow:0 1px 4px rgba(15,23,42,0.35);">${count}</span>
         </div>
-        <span style="position:absolute;top:-7px;right:-9px;min-width:21px;height:21px;padding:0 5px;border-radius:9999px;background:#DC2626;color:#FFFFFF;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid ${isDark ? '#0F172A' : '#FFFFFF'};box-shadow:0 1px 4px rgba(15,23,42,0.35);">${count}</span>
-      </div>
-      <div style="margin-top:2px;padding:2px 6px;border-radius:6px;background:${badgeBg};border:1px solid ${isDark ? '#334155' : '#E2E8F0'};font-size:10px;font-weight:700;color:${badgeText};white-space:nowrap;max-width:148px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 3px rgba(15,23,42,0.2);">
-        ${firstName} +${count - 1}
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:11px;font-weight:800;color:${badgeText};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:96px;">${firstName} +${count - 1}</div>
+          <div style="margin-top:1px;font-size:9px;font-weight:700;color:${isDark ? '#CBD5E1' : '#475569'};white-space:nowrap;">${count} anggota</div>
+        </div>
       </div>
     </div>
   `;
@@ -262,8 +268,8 @@ function buildMemberClusterDivIcon(
   return L.divIcon({
     html,
     className: 'bw-member-marker-wrapper',
-    iconSize: [150, 72],
-    iconAnchor: [75, 36],
+    iconSize: [156, 52],
+    iconAnchor: [78, 61],
   });
 }
 
@@ -384,6 +390,13 @@ export const CircleLeafletMap = memo(function CircleLeafletMap({
   onSelectActiveSosRef.current = onSelectActiveSos;
   const onSelectMemberClusterRef = useRef(onSelectMemberCluster);
   onSelectMemberClusterRef.current = onSelectMemberCluster;
+  const [mapBoundsState, setMapBoundsState] = useState<L.LatLngBounds | null>(
+    null,
+  );
+  const [viewportSize, setViewportSize] = useState({ w: 0, h: 0 });
+  const [edgeIndicators, setEdgeIndicators] = useState<EdgeMemberIndicator[]>(
+    [],
+  );
   const initialConfigRef = useRef({
     lat: centerLat,
     lng: centerLng,
@@ -413,11 +426,16 @@ export const CircleLeafletMap = memo(function CircleLeafletMap({
     sosBeaconLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
+    const updateBounds = () => setMapBoundsState(map.getBounds());
+    map.on('moveend zoomend resize', updateBounds);
+    updateBounds();
+
     const markerMap = markerInstancesRef.current;
     const sosMarkerMap = sosMarkerInstancesRef.current;
     const facilityMap = facilityMarkerRef.current;
     const sosRadiusMap = sosRadiusRef.current;
     return () => {
+      map.off('moveend zoomend resize', updateBounds);
       markerMap.clear();
       sosMarkerMap.clear();
       facilityMap.clear();
@@ -439,6 +457,79 @@ export const CircleLeafletMap = memo(function CircleLeafletMap({
       animate: true,
     });
   }, [flyToTarget]);
+
+  // Ukuran kontainer peta untuk menempatkan indikator tepi secara akurat.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () =>
+      setViewportSize({ w: el.clientWidth, h: el.clientHeight });
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(update);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+
+  // Indikator tepi peta untuk anggota di luar jangkauan tampilan saat ini.
+  useEffect(() => {
+    const map = mapRef.current;
+    const bounds = mapBoundsState;
+    if (!map || !bounds || viewportSize.w === 0 || viewportSize.h === 0) {
+      setEdgeIndicators([]);
+      return;
+    }
+
+    const indicators: EdgeMemberIndicator[] = [];
+    const centerX = viewportSize.w / 2;
+    const centerY = viewportSize.h / 2;
+    // Margin agar chip tetap berada di dalam tepi peta.
+    const reachX = Math.max(0, centerX - 88);
+    const reachY = Math.max(0, centerY - 108);
+
+    for (const member of members) {
+      if (member.userId === currentUserId) continue;
+      if (bounds.contains([member.latitude, member.longitude])) continue;
+
+      const point = map.latLngToContainerPoint([
+        member.latitude,
+        member.longitude,
+      ]);
+      const dx = point.x - centerX;
+      const dy = point.y - centerY;
+      const length = Math.hypot(dx, dy) || 1;
+      const nx = dx / length;
+      const ny = dy / length;
+
+      const leftPct = Math.min(
+        93,
+        Math.max(7, ((centerX + nx * reachX) / viewportSize.w) * 100),
+      );
+      const topPct = Math.min(
+        93,
+        Math.max(7, ((centerY + ny * reachY) / viewportSize.h) * 100),
+      );
+      const side: EdgeMemberIndicator['side'] =
+        Math.abs(nx) >= Math.abs(ny)
+          ? nx >= 0
+            ? 'right'
+            : 'left'
+          : ny >= 0
+            ? 'bottom'
+            : 'top';
+
+      indicators.push({ member, leftPct, topPct, side });
+    }
+
+    // Prioritaskan anggota darurat, lalu batasi jumlah chip agar tidak ramai.
+    indicators.sort(
+      (a, b) => Number(b.member.isEmergency) - Number(a.member.isEmergency),
+    );
+    setEdgeIndicators(indicators.slice(0, MAX_EDGE_INDICATORS));
+  }, [members, mapBoundsState, viewportSize, currentUserId]);
 
   useEffect(() => {
     const layer = facilityLayerRef.current;
@@ -732,9 +823,57 @@ export const CircleLeafletMap = memo(function CircleLeafletMap({
 
   const darkClass = getMapTileContainerClass(isDark);
   return (
-    <div
-      ref={containerRef}
-      className={`w-full h-full ${darkClass}`.trim()}
-    />
+    <div className="relative w-full h-full">
+      <div
+        ref={containerRef}
+        className={`w-full h-full ${darkClass}`.trim()}
+      />
+      {edgeIndicators.map(({ member, leftPct, topPct, side }) => {
+        const displayName = formatMemberDisplayName(member, currentUserId);
+        const initial = (displayName[0] || '?').toUpperCase();
+        return (
+          <button
+            key={member.userId}
+            type="button"
+            className={`bw-edge-member-chip ${
+              member.isEmergency ? 'bw-edge-emergency' : ''
+            }`}
+            style={{ left: `${leftPct}%`, top: `${topPct}%` }}
+            onClick={() => {
+              const map = mapRef.current;
+              if (!map) return;
+              map.flyTo(
+                [member.latitude, member.longitude],
+                Math.max(map.getZoom(), 16),
+                { duration: 0.9 },
+              );
+              onSelectMemberRef.current(member);
+            }}
+            aria-label={`Anggota di luar peta: ${displayName}. Ketuk untuk memusatkan peta.`}
+          >
+            <span
+              aria-hidden="true"
+              className="w-6 h-6 rounded-full text-white flex items-center justify-center text-[11px] font-extrabold shrink-0"
+              style={{ background: member.avatarColorHex || '#0F172A' }}
+            >
+              {initial}
+            </span>
+            <span className="bw-edge-label">{displayName}</span>
+            {side === 'top' && (
+              <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+            )}
+            {side === 'bottom' && (
+              <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+            )}
+            {side === 'left' && (
+              <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+            )}
+            {side === 'right' && (
+              <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+            )}
+          </button>
+        );
+      })}
+    </div>
   );
 });
